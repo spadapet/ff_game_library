@@ -306,8 +306,10 @@ namespace ff::test::base
 
         TEST_METHOD(decode_base64_rejects_invalid_input)
         {
-            ff_arena arena;
-            ff_arena_init_heap_local(&arena, 0);
+            ff_arena_declare_stack(arena, 512);
+            const ff_string_view sibling = ff_string_copy(FF_SVL("keep sibling"), &arena);
+            const ff_arena_marker marker = ff_arena_mark(&arena);
+            const auto buffer = arena.buffer;
 
             const ff_string_view invalid[] =
             {
@@ -335,11 +337,29 @@ namespace ff::test::base
                 FF_SVL("AAAAA==="),
             };
 
-            for (ff_string_view text : invalid)
+            for (size_t repeat = 0; repeat < 16; repeat++)
             {
-                const ff_span decoded = ff_decode_base64(text, &arena);
-                Assert::IsNull(decoded.data);
-                Assert::AreEqual((size_t)0, decoded.size);
+                for (ff_string_view text : invalid)
+                {
+                    const ff_span decoded = ff_decode_base64(text, &arena);
+                    Assert::IsNull(decoded.data);
+                    Assert::AreEqual((size_t)0, decoded.size);
+                    Assert::IsTrue(marker == ff_arena_mark(&arena));
+                    Assert::IsTrue(buffer == arena.buffer);
+                }
+
+                std::string large(32768, 'A');
+                for (size_t offset = 1; offset <= 4; offset++)
+                {
+                    large[large.size() - offset] = '!';
+                    const ff_span decoded = ff_decode_base64(ff_sz_view(large.c_str()), &arena);
+                    Assert::IsNull(decoded.data);
+                    Assert::AreEqual((size_t)0, decoded.size);
+                    Assert::IsTrue(marker == ff_arena_mark(&arena));
+                    Assert::IsTrue(buffer == arena.buffer);
+                    large[large.size() - offset] = 'A';
+                }
+                Assert::IsTrue(ff_string_equal(sibling, FF_SVL("keep sibling")));
             }
 
             const ff_span decoded = ff_decode_base64(FF_SVL("TWFu"), &arena);

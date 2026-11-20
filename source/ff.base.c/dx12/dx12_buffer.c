@@ -69,15 +69,6 @@ bool ff_dx12_buffer_init_gpu_static(ff_dx12_buffer* buffer, ff_arena* storage_ar
         return false;
     }
 
-    buffer->cpu_size = size;
-
-    // Keep a CPU copy so a device reset can re-upload the contents into the rebuilt resource.
-    // The gpu kind deliberately doesn't do this: its owner rewrites it every frame anyway.
-    buffer->cpu_data = ff_arena_alloc_type(buffer->storage_arena, uint8_t, size);
-
-    memcpy(buffer->cpu_data, data, size);
-    buffer->cpu_capacity = size;
-
     ff_dx12_mem_range upload = ff_dx12_mem_allocator_ring_alloc_buffer(
         ff_dx12_upload_allocator(), size, ff_dx12_commands_next_fence_value(commands));
 
@@ -88,6 +79,11 @@ bool ff_dx12_buffer_init_gpu_static(ff_dx12_buffer* buffer, ff_arena* storage_ar
         ff_dx12_buffer_destroy(buffer);
         FF_DEBUG_FAIL_RET_VAL(false);
     }
+
+    buffer->cpu_data = ff_arena_alloc_type(buffer->storage_arena, uint8_t, size);
+    memcpy(buffer->cpu_data, data, size);
+    buffer->cpu_size = size;
+    buffer->cpu_capacity = size;
 
     memcpy(upload_data, data, size);
     ff_dx12_commands_update_buffer(commands, &buffer->resource, 0, &upload);

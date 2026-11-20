@@ -64,11 +64,16 @@ ff_string_view internal_ff_resource_normalize_path(ff_string_view path, ff_arena
     return copy;
 }
 
-static bool cache_fail(ff_resource_cache* cache, ff_string_view reason)
+static bool cache_fail(ff_resource_cache* cache, ff_arena_marker marker, ff_string_view reason)
 {
+    ff_arena* storage_arena = cache->storage_arena != &cache->arena ? cache->storage_arena : NULL;
     ff_log_write(ff_log_type_normal, FF_SVL("Resources: %.*s: %.*s"),
         FF_SV_FORMAT(reason), FF_SV_FORMAT(cache->path));
     ff_resource_cache_destroy(cache);
+    if (storage_arena)
+    {
+        ff_arena_rewind(storage_arena, marker);
+    }
     return false;
 }
 
@@ -100,6 +105,7 @@ static bool pack_size_valid(size_t size)
 bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storage_arena, ff_string_view path)
 {
     FF_ASSERT_RET_VAL(cache, false);
+    const ff_arena_marker marker = storage_arena ? ff_arena_mark(storage_arena) : NULL;
     FF_CHECK_RET_VAL(cache_init(cache, storage_arena, path), false);
 
     ff_arena_declare_stack(scratch, 1024);
@@ -108,7 +114,7 @@ bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storag
     if (!capacity)
     {
         ff_arena_destroy(&scratch);
-        return cache_fail(cache, FF_SVL("cannot resolve resource directory"));
+        return cache_fail(cache, marker, FF_SVL("cannot resolve resource directory"));
     }
 
     wchar_t* full_path = ff_arena_alloc_type(&scratch, wchar_t, capacity);
@@ -116,7 +122,7 @@ bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storag
     if (!count || count >= capacity)
     {
         ff_arena_destroy(&scratch);
-        return cache_fail(cache, FF_SVL("cannot resolve resource directory"));
+        return cache_fail(cache, marker, FF_SVL("cannot resolve resource directory"));
     }
 
     cache->path = ff_wide_to_utf8((ff_wstring_view){ .data = full_path, .count = count }, cache->storage_arena, false);
@@ -125,7 +131,7 @@ bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storag
     ff_file_info info;
     if (!ff_file_stat(cache->path, &info) || !info.directory)
     {
-        return cache_fail(cache, FF_SVL("cannot open resource directory"));
+        return cache_fail(cache, marker, FF_SVL("cannot open resource directory"));
     }
 
     ff_dict_init(&cache->files, cache->storage_arena);
@@ -136,6 +142,7 @@ bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storag
 bool ff_resource_cache_init_pack_file(ff_resource_cache* cache, ff_arena* storage_arena, ff_string_view path)
 {
     FF_ASSERT_RET_VAL(cache, false);
+    const ff_arena_marker marker = storage_arena ? ff_arena_mark(storage_arena) : NULL;
     FF_CHECK_RET_VAL(cache_init(cache, storage_arena, path), false);
     ff_span saved = { 0 };
 
@@ -143,26 +150,26 @@ bool ff_resource_cache_init_pack_file(ff_resource_cache* cache, ff_arena* storag
     ff_stream stream = { 0 };
     if (!ff_stream_init_read_file(&stream, path))
     {
-        return cache_fail(cache, FF_SVL("cannot open resource pack"));
+        return cache_fail(cache, marker, FF_SVL("cannot open resource pack"));
     }
 
     const size_t size = ff_stream_size(&stream);
     if (!pack_size_valid(size))
     {
         ff_stream_destroy(&stream);
-        return cache_fail(cache, FF_SVL("invalid resource pack size"));
+        return cache_fail(cache, marker, FF_SVL("invalid resource pack size"));
     }
 
     saved = ff_stream_read(&stream, cache->storage_arena, size, FF_IDICT_MAX_ALIGN);
     ff_stream_destroy(&stream);
     if (saved.size != size)
     {
-        return cache_fail(cache, FF_SVL("cannot read resource pack"));
+        return cache_fail(cache, marker, FF_SVL("cannot read resource pack"));
     }
 #else
     if (!ff_file_map_init(&cache->mapping, path))
     {
-        return cache_fail(cache, FF_SVL("cannot map resource pack"));
+        return cache_fail(cache, marker, FF_SVL("cannot map resource pack"));
     }
 
     saved = ff_file_map_data(&cache->mapping);
@@ -170,12 +177,12 @@ bool ff_resource_cache_init_pack_file(ff_resource_cache* cache, ff_arena* storag
 
     if (!pack_size_valid(saved.size))
     {
-        return cache_fail(cache, FF_SVL("invalid resource pack size"));
+        return cache_fail(cache, marker, FF_SVL("invalid resource pack size"));
     }
 
     if (!ff_idict_load(&cache->pack, saved, true, true))
     {
-        return cache_fail(cache, FF_SVL("invalid resource pack"));
+        return cache_fail(cache, marker, FF_SVL("invalid resource pack"));
     }
 
     cache->type = ff_resource_cache_type_pack;
@@ -185,18 +192,19 @@ bool ff_resource_cache_init_pack_file(ff_resource_cache* cache, ff_arena* storag
 bool ff_resource_cache_init_pack_data(ff_resource_cache* cache, ff_arena* storage_arena, ff_span saved)
 {
     FF_ASSERT_RET_VAL(cache, false);
+    const ff_arena_marker marker = storage_arena ? ff_arena_mark(storage_arena) : NULL;
     FF_CHECK_RET_VAL(cache_init(cache, storage_arena, FF_SVL("memory pack")), false);
 
     if (!saved.data || !pack_size_valid(saved.size))
     {
-        return cache_fail(cache, FF_SVL("invalid resource pack bytes"));
+        return cache_fail(cache, marker, FF_SVL("invalid resource pack bytes"));
     }
 
     void* copy = ff_arena_alloc(cache->storage_arena, saved.size, FF_IDICT_MAX_ALIGN);
     memcpy(copy, saved.data, saved.size);
     if (!ff_idict_load(&cache->pack, (ff_span){ .data = copy, .size = saved.size }, true, true))
     {
-        return cache_fail(cache, FF_SVL("invalid resource pack"));
+        return cache_fail(cache, marker, FF_SVL("invalid resource pack"));
     }
 
     cache->type = ff_resource_cache_type_pack;

@@ -536,6 +536,80 @@ namespace ff::test::base
             ff_arena_destroy(&arena);
         }
 
+        TEST_METHOD(late_failures_rewind_output_and_clean_up_spilled_rows)
+        {
+            const uint32_t height = 3000;
+            uint8_t rgba[height * 4];
+            uint8_t indexes[height];
+            const png_color palette[2] = { { 17, 31, 47 }, { 83, 101, 127 } };
+            for (size_t i = 0; i < height; i++)
+            {
+                indexes[i] = (uint8_t)(i % 2);
+                rgba[i * 4] = palette[indexes[i]].red;
+                rgba[i * 4 + 1] = palette[indexes[i]].green;
+                rgba[i * 4 + 2] = palette[indexes[i]].blue;
+                rgba[i * 4 + 3] = 255;
+            }
+
+            for (bool keep_palette : { false, true })
+            {
+                struct scoped_png
+                {
+                    ~scoped_png() { free(this->value.data); }
+                    png_sink value;
+                } encoded{ keep_palette
+                    ? encode(1, height, PNG_COLOR_TYPE_PALETTE, 8, indexes, 1, palette, 2)
+                    : encode(1, height, PNG_COLOR_TYPE_RGB_ALPHA, 8, rgba, 4) };
+
+                struct scoped_output
+                {
+                    scoped_output() { ff_arena_init_external(&this->arena, this->buffer, sizeof(this->buffer), 0); }
+                    ~scoped_output() { ff_arena_destroy(&this->arena); }
+                    uint8_t buffer[256]{};
+                    ff_arena arena{};
+                } output;
+                uint8_t* retained = ff_arena_alloc_type(&output.arena, uint8_t, 19);
+                memset(retained, 0xA5, 19);
+                const ff_arena_marker marker = ff_arena_mark(&output.arena);
+                const internal_ff_arena_buffer* buffer = output.arena.buffer;
+                Assert::IsTrue(encoded.value.size > 12);
+                const ff_span truncated = { encoded.value.data, encoded.value.size - 12 };
+
+                for (size_t attempt = 0; attempt < 32; attempt++)
+                {
+                    ff_png_image image{};
+                    Assert::IsFalse(ff_png_decode(truncated, &output.arena, keep_palette, &image));
+                    Assert::IsTrue(marker == ff_arena_mark(&output.arena));
+                    Assert::IsTrue(buffer == output.arena.buffer);
+                    Assert::AreEqual<uint32_t>(0, image.width);
+                    Assert::AreEqual<uint32_t>(0, image.height);
+                    Assert::IsNull(image.pixels);
+                    Assert::IsNull(image.indexes);
+                    Assert::IsFalse(image.has_palette);
+                    Assert::AreEqual<uint32_t>(0, image.palette_size);
+                    for (uint8_t value : image.palette)
+                    {
+                        Assert::AreEqual(0, (int)value);
+                    }
+                    for (size_t i = 0; i < 19; i++)
+                    {
+                        Assert::AreEqual(0xA5, (int)retained[i]);
+                    }
+                }
+
+                ff_png_image recovered{};
+                Assert::IsTrue(ff_png_decode(span_of(encoded.value), &output.arena, keep_palette, &recovered));
+                Assert::AreEqual<uint32_t>(1, recovered.width);
+                Assert::AreEqual(height, recovered.height);
+                Assert::AreEqual(0, memcmp(rgba, recovered.pixels, sizeof(rgba)));
+                Assert::AreEqual(keep_palette, recovered.has_palette);
+                if (keep_palette)
+                {
+                    Assert::AreEqual(0, memcmp(indexes, recovered.indexes, sizeof(indexes)));
+                }
+            }
+        }
+
         TEST_METHOD(a_tall_image_spills_the_row_array_past_the_stack_arena)
         {
             // Taller than PNG_STACK_ROWS, so the row pointer array must come from the heap.

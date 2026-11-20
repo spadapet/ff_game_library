@@ -743,6 +743,80 @@ namespace ff::test::dx12
             ff_dx12_wait_for_idle();
         }
 
+        TEST_METHOD(failed_static_buffer_and_palette_uploads_preserve_borrowed_storage)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+            ff_arena_declare_stack(arena, 512);
+            const ff_string_view sibling = ff_string_copy(FF_SVL("keep sibling"), &arena);
+            const ff_arena_marker marker = ff_arena_mark(&arena);
+            const auto active_buffer = arena.buffer;
+            ff_dx12_commands commands{};
+            Assert::IsTrue(ff_dx12_queue_new_commands(ff_dx12_direct_queue(), &commands));
+            uint32_t colors[FF_PALETTE_SIZE * 2];
+            for (size_t i = 0; i < std::size(colors); i++)
+            {
+                colors[i] = (uint32_t)i | 0xff000000;
+            }
+
+            ff_dx12_buffer buffer{};
+            ff_dx12_palette_data palette{};
+            for (size_t repeat = 0; repeat < 16; repeat++)
+            {
+                ff_arena* storage = repeat % 2 ? &arena : nullptr;
+                bool buffer_result;
+                bool palette_result;
+                {
+                    scoped_texture_assert_counter counter;
+                    ff_dx12_mem_allocator* upload = ff_dx12_upload_allocator();
+                    const bool ring = upload->ring;
+                    upload->ring = false;
+                    buffer_result = ff_dx12_buffer_init_gpu_static(&buffer, storage,
+                        ff_dx12_buffer_type_vertex, &commands, colors, sizeof(colors));
+                    palette_result = ff_dx12_palette_data_init(&palette, storage, &commands, colors, 2);
+                    upload->ring = ring;
+#ifdef _DEBUG
+                    Assert::AreEqual((size_t)4, scoped_texture_assert_counter::count);
+#else
+                    Assert::AreEqual((size_t)0, scoped_texture_assert_counter::count);
+#endif
+                }
+                Assert::IsFalse(buffer_result);
+                Assert::IsFalse(palette_result);
+                Assert::IsNull(buffer.cpu_data);
+                Assert::IsNull(buffer.storage_arena);
+                Assert::IsNull(buffer.arena.heap);
+                Assert::IsFalse(buffer.has_resource);
+                Assert::IsNull(palette.colors);
+                Assert::IsNull(palette.row_hashes);
+                Assert::IsNull(palette.storage_arena);
+                Assert::IsNull(palette.arena.heap);
+                Assert::IsFalse(ff_dx12_texture_valid(&palette.texture));
+                ff_dx12_buffer_destroy(&buffer);
+                ff_dx12_palette_data_destroy(&palette);
+                Assert::IsTrue(marker == ff_arena_mark(&arena));
+                Assert::IsTrue(active_buffer == arena.buffer);
+                Assert::IsTrue(ff_string_equal(sibling, FF_SVL("keep sibling")));
+            }
+
+            Assert::IsTrue(ff_dx12_buffer_init_gpu_static(&buffer, &arena,
+                ff_dx12_buffer_type_vertex, &commands, colors, sizeof(colors)));
+            Assert::IsTrue(ff_dx12_palette_data_init(&palette, &arena, &commands, colors, 2));
+            Assert::AreEqual(sizeof(colors), buffer.cpu_size);
+            Assert::AreEqual((size_t)2, palette.row_count);
+            Assert::AreEqual(0, memcmp(buffer.cpu_data, colors, sizeof(colors)));
+            Assert::AreEqual(0, memcmp(palette.colors, colors, sizeof(colors)));
+            Assert::IsTrue(palette.row_hashes[0] != 0 && palette.row_hashes[1] != 0);
+            Assert::IsTrue(palette.row_hashes[0] != palette.row_hashes[1]);
+            ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
+            const ff_arena_marker committed = ff_arena_mark(&arena);
+            ff_dx12_palette_data_destroy(&palette);
+            ff_dx12_buffer_destroy(&buffer);
+            Assert::IsTrue(committed == ff_arena_mark(&arena));
+            Assert::IsTrue(ff_string_equal(sibling, FF_SVL("keep sibling")));
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(buffer_gpu_static_uploads_and_gives_a_vertex_view)
         {
             Assert::IsTrue(ff_dx12_init(nullptr));

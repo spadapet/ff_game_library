@@ -312,6 +312,70 @@ namespace ff::test::resources
             assert_text(ff_resource_cache_get(&second.value, FF_SVL("nested/file.bin")), FF_SVL("nested"));
         }
 
+        TEST_METHOD(direct_cache_failures_rewind_borrowed_storage_and_preserve_siblings)
+        {
+            scoped_directory directory;
+            scoped_arena source;
+            const ff_span valid = make_test_pack(&source.value);
+            uint8_t payload[32768]{};
+            const ff_span corrupt = make_text_pack(&source.value, FF_SVL("large"),
+                ff_string_view{ (const char*)payload, sizeof(payload) });
+            ((uint8_t*)corrupt.data)[corrupt.size - 1] ^= 1;
+            const ff_string_view corrupt_path = directory.write(FF_SVL("corrupt.pack"), corrupt);
+            const ff_string_view missing = directory.path(FF_SVL("missing"));
+            scoped_arena storage;
+            scoped_cache sibling;
+            Assert::IsTrue(ff_resource_cache_init_pack_data(&sibling.value, &storage.value, valid));
+            const ff_resource_data retained = ff_resource_cache_get(&sibling.value, FF_SVL("nested/file.bin"));
+            const ff_arena_marker marker = ff_arena_mark(&storage.value);
+            const internal_ff_arena_buffer* buffer = storage.value.buffer;
+            scoped_cache cache;
+            const auto verify_rollback = [&]()
+            {
+                assert_inert(cache.value);
+                Assert::IsNull(cache.value.storage_arena);
+                Assert::IsNull(cache.value.path.data);
+                Assert::IsTrue(marker == ff_arena_mark(&storage.value));
+                Assert::IsTrue(buffer == storage.value.buffer);
+                ff_resource_cache_destroy(&cache.value);
+                ff_resource_cache_destroy(&cache.value);
+                assert_text(retained, FF_SVL("nested"));
+                assert_text(ff_resource_cache_get(&sibling.value, FF_SVL("nested/file.bin")), FF_SVL("nested"));
+            };
+
+            for (size_t attempt = 0; attempt < 16; attempt++)
+            {
+                Assert::IsFalse(ff_resource_cache_init_directory(&cache.value, &storage.value, missing));
+                verify_rollback();
+                Assert::IsFalse(ff_resource_cache_init_directory(&cache.value, &storage.value, corrupt_path));
+                verify_rollback();
+                Assert::IsFalse(ff_resource_cache_init_directory(&cache.value, &storage.value, FF_SVL("bad\0path")));
+                verify_rollback();
+                Assert::IsFalse(ff_resource_cache_init_pack_file(&cache.value, &storage.value, missing));
+                verify_rollback();
+                Assert::IsFalse(ff_resource_cache_init_pack_file(&cache.value, &storage.value, corrupt_path));
+                verify_rollback();
+                Assert::IsFalse(ff_resource_cache_init_pack_data(&cache.value, &storage.value, ff_span_empty()));
+                verify_rollback();
+                Assert::IsFalse(ff_resource_cache_init_pack_data(&cache.value, &storage.value, corrupt));
+                verify_rollback();
+            }
+
+            directory.remove_file(FF_SVL("corrupt.pack"));
+            const ff_string_view valid_path = directory.write(FF_SVL("valid.pack"), valid);
+            Assert::IsTrue(ff_resource_cache_init_pack_file(&cache.value, &storage.value, valid_path));
+            assert_text(ff_resource_cache_get(&cache.value, FF_SVL("nested/file.bin")), FF_SVL("nested"));
+            const ff_arena_marker committed = ff_arena_mark(&storage.value);
+            Assert::IsTrue(marker != committed);
+            ff_resource_cache_destroy(&cache.value);
+            Assert::IsTrue(committed == ff_arena_mark(&storage.value));
+            directory.remove_file(FF_SVL("valid.pack"));
+            Assert::IsTrue(ff_resource_cache_init_directory(&cache.value, &storage.value, directory.root));
+            ff_resource_cache_destroy(&cache.value);
+            Assert::IsTrue(ff_resource_cache_init_pack_data(&cache.value, &storage.value, valid));
+            assert_text(ff_resource_cache_get(&cache.value, FF_SVL("nested/file.bin")), FF_SVL("nested"));
+        }
+
         TEST_METHOD(module_failed_shared_cache_additions_preserve_existing_cache)
         {
             scoped_directory directory;

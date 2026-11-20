@@ -27,7 +27,7 @@ typedef struct ff_png_image
 
 // Decodes a PNG into 'arena'. Everything allocated on success belongs to the arena, so there is no
 // destroy call; the caller resets or destroys the arena instead. Returns false on any malformed or
-// unsupported input, leaving '*image' zeroed.
+// unsupported input, leaving '*image' zeroed and rewinding the arena to its pre-call marker.
 //
 // The decode always produces R8G8B8A8_UNORM pixels. When 'keep_palette' is true and the source is
 // an indexed PNG, the palette and the raw indexes are also returned, which is what the palette

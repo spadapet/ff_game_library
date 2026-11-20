@@ -142,48 +142,66 @@ ff_span ff_map_resource(HMODULE module, ff_wstring_view name, ff_wstring_view ty
 
 ff_string_view ff_file_module_path(HINSTANCE module, ff_arena* arena)
 {
+    ff_arena_declare_stack(temp_arena, 1024 * sizeof(wchar_t));
+    ff_string_view result = ff_string_view_empty();
     DWORD buffer_size = MAX_PATH;
-    wchar_t* buffer = ff_arena_alloc_type(arena, wchar_t, buffer_size);
+    wchar_t* buffer = ff_arena_alloc_type(&temp_arena, wchar_t, buffer_size);
 
     while (true)
     {
         DWORD length = GetModuleFileNameW(module, buffer, buffer_size);
         if (!length)
         {
-            return ff_string_view_empty();
+            break;
         }
 
         if (length < buffer_size)
         {
-            return ff_wide_to_utf8((ff_wstring_view){ .data = buffer, .count = length }, arena, false);
+            result = ff_wide_to_utf8((ff_wstring_view){ .data = buffer, .count = length }, arena, false);
+            break;
         }
 
+        if (buffer_size > UINT32_MAX / 2)
+        {
+            FF_DEBUG_FAIL();
+            break;
+        }
+
+        buffer = ff_arena_realloc_type(&temp_arena, wchar_t, buffer, buffer_size, buffer_size * 2);
         buffer_size *= 2;
-        buffer = ff_arena_alloc_type(arena, wchar_t, buffer_size);
     }
+
+    ff_arena_destroy(&temp_arena);
+    return result;
 }
 
 ff_string_view ff_file_temp_path(ff_arena* arena)
 {
+    ff_arena_declare_stack(temp_arena, 1024 * sizeof(wchar_t));
+    ff_string_view result = ff_string_view_empty();
     DWORD buffer_size = MAX_PATH;
-    wchar_t* buffer = ff_arena_alloc_type(arena, wchar_t, buffer_size);
+    wchar_t* buffer = ff_arena_alloc_type(&temp_arena, wchar_t, buffer_size);
 
     while (true)
     {
         DWORD length = GetTempPathW(buffer_size, buffer);
         if (!length)
         {
-            return ff_string_view_empty();
+            break;
         }
 
         if (length < buffer_size)
         {
-            return ff_wide_to_utf8((ff_wstring_view){ .data = buffer, .count = length }, arena, false);
+            result = ff_wide_to_utf8((ff_wstring_view){ .data = buffer, .count = length }, arena, false);
+            break;
         }
 
-        buffer = ff_arena_realloc_type(arena, wchar_t, buffer, buffer_size, buffer_size * 2);
-        buffer_size *= 2;
+        buffer = ff_arena_realloc_type(&temp_arena, wchar_t, buffer, buffer_size, length);
+        buffer_size = length;
     }
+
+    ff_arena_destroy(&temp_arena);
+    return result;
 }
 
 ff_string_view ff_file_user_local_path(ff_arena* arena)

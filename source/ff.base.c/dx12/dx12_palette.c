@@ -29,16 +29,6 @@ bool ff_dx12_palette_data_init(ff_dx12_palette_data* data, ff_arena* storage_are
         ff_arena_init_heap_global(&data->arena, 0);
         data->storage_arena = &data->arena;
     }
-    data->row_hashes = ff_arena_alloc_type(data->storage_arena, uint64_t, row_count);
-    data->colors = ff_arena_alloc_type(data->storage_arena, uint32_t, row_count * FF_PALETTE_SIZE);
-
-    memcpy(data->colors, colors, row_count * FF_PALETTE_SIZE * sizeof(uint32_t));
-
-    for (size_t i = 0; i < row_count; i++)
-    {
-        data->row_hashes[i] = palette_hash_bytes(colors + i * FF_PALETTE_SIZE, FF_PALETTE_SIZE * sizeof(uint32_t));
-    }
-
     ff_dx12_texture_params params = ff_dx12_texture_params_default(FF_PALETTE_SIZE, row_count);
 
     if (!ff_dx12_texture_init(&data->texture, &params) ||
@@ -47,6 +37,15 @@ bool ff_dx12_palette_data_init(ff_dx12_palette_data* data, ff_arena* storage_are
     {
         ff_dx12_palette_data_destroy(data);
         return false;
+    }
+
+    data->row_hashes = ff_arena_alloc_type(data->storage_arena, uint64_t, row_count);
+    data->colors = ff_arena_alloc_type(data->storage_arena, uint32_t, row_count * FF_PALETTE_SIZE);
+    memcpy(data->colors, colors, row_count * FF_PALETTE_SIZE * sizeof(uint32_t));
+
+    for (size_t i = 0; i < row_count; i++)
+    {
+        data->row_hashes[i] = palette_hash_bytes(colors + i * FF_PALETTE_SIZE, FF_PALETTE_SIZE * sizeof(uint32_t));
     }
 
     data->row_count = row_count;

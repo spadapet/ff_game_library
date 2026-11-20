@@ -907,6 +907,7 @@ bool ff_json_parse(ff_string_view text, ff_dict* dict, ff_arena* arena, const ch
     };
     ff_json_tokenizer_init(&parser.tokenizer, text);
 
+    const ff_arena_marker marker = ff_arena_mark(arena);
     ff_dict_init(dict, arena);
 
     ff_json_token token = ff_json_tokenizer_next(&parser.tokenizer);
@@ -914,13 +915,13 @@ bool ff_json_parse(ff_string_view text, ff_dict* dict, ff_arena* arena, const ch
     if (token.type != ff_json_token_type_open_curly)
     {
         *error_pos = token.text.data;
-        return false;
+        goto fail;
     }
 
     if (!parse_object(&parser, dict))
     {
         *error_pos = parser.error_pos;
-        return false;
+        goto fail;
     }
 
     // Anything after the root object means the text is not one document.
@@ -929,10 +930,15 @@ bool ff_json_parse(ff_string_view text, ff_dict* dict, ff_arena* arena, const ch
     if (token.type != ff_json_token_type_none)
     {
         *error_pos = token.text.data;
-        return false;
+        goto fail;
     }
 
     return true;
+
+fail:
+    ff_dict_init(dict, arena);
+    ff_arena_rewind(arena, marker);
+    return false;
 }
 
 bool ff_json_parse_idict(ff_string_view text, ff_idict* dict, ff_arena* arena, const char** error_pos)

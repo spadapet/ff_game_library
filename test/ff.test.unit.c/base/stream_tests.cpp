@@ -58,9 +58,88 @@ static void delete_temp_file(ff_string_view path)
 
 namespace ff::test::base
 {
+    struct scoped_stream_assert_counter
+    {
+        scoped_stream_assert_counter()
+        {
+            count = 0;
+            this->previous = ff_assert_listener(&handler);
+        }
+
+        ~scoped_stream_assert_counter()
+        {
+            ff_assert_listener(this->previous);
+        }
+
+        static bool handler(const char*, const char*, const char*, unsigned int)
+        {
+            count++;
+            return true;
+        }
+
+        static inline size_t count = 0;
+        ff_assert_listener_func previous;
+    };
+
     TEST_CLASS(stream_tests)
     {
     public:
+        TEST_METHOD(file_read_error_and_empty_read_rewind_storage)
+        {
+            ff_arena_declare_stack(arena, 512);
+            const ff_string_view sibling = ff_string_copy(FF_SVL("keep sibling"), &arena);
+            const ff_arena_marker marker = ff_arena_mark(&arena);
+            const auto buffer = arena.buffer;
+            ff_stream stream{};
+            stream.type = ff_stream_type_read_file;
+            stream.size = 65536;
+            stream.file = CreateFileW(L"NUL", GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+            Assert::IsTrue(stream.file != INVALID_HANDLE_VALUE);
+
+            {
+                scoped_stream_assert_counter counter;
+                for (size_t repeat = 0; repeat < 16; repeat++)
+                {
+                    const ff_span result = ff_stream_read(&stream, &arena, stream.size, 64);
+                    Assert::IsNull(result.data);
+                    Assert::AreEqual((size_t)0, result.size);
+                    Assert::AreEqual((size_t)0, stream.pos);
+                    Assert::IsTrue(marker == ff_arena_mark(&arena));
+                    Assert::IsTrue(buffer == arena.buffer);
+                }
+#ifdef _DEBUG
+                Assert::AreEqual((size_t)16, scoped_stream_assert_counter::count);
+#else
+                Assert::AreEqual((size_t)0, scoped_stream_assert_counter::count);
+#endif
+            }
+            ff_stream_destroy(&stream);
+
+            char path_buffer[MAX_PATH];
+            const ff_string_view path = write_temp_file(path_buffer, std::size(path_buffer), "short_rollback", "short");
+            Assert::IsTrue(ff_stream_init_read_file(&stream, path));
+            stream.size = 65536;
+            const ff_span partial = ff_stream_read(&stream, &arena, stream.size, 64);
+            Assert::IsTrue(span_equals(partial, "short"));
+            Assert::AreEqual((size_t)5, stream.pos);
+            const ff_arena_marker after_partial = ff_arena_mark(&arena);
+            const auto partial_buffer = arena.buffer;
+            for (size_t repeat = 0; repeat < 16; repeat++)
+            {
+                const ff_span empty = ff_stream_read(&stream, &arena, stream.size, 64);
+                Assert::IsNull(empty.data);
+                Assert::AreEqual((size_t)0, empty.size);
+                Assert::AreEqual((size_t)5, stream.pos);
+                Assert::IsTrue(after_partial == ff_arena_mark(&arena));
+                Assert::IsTrue(partial_buffer == arena.buffer);
+                Assert::IsTrue(span_equals(partial, "short"));
+            }
+            Assert::IsTrue(ff_string_equal(sibling, FF_SVL("keep sibling")));
+            ff_stream_destroy(&stream);
+            delete_temp_file(path);
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(read_memory_all)
         {
             const char source[] = "hello world";

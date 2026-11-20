@@ -132,6 +132,49 @@ namespace ff::test::base
     TEST_CLASS(file_enum_tests)
     {
     public:
+        TEST_METHOD(path_helpers_keep_only_returned_utf8_storage)
+        {
+            ff_arena_declare_stack(arena, 4096);
+            const ff_string_view sibling = ff_string_copy(FF_SVL("keep sibling"), &arena);
+            const ff_arena_marker marker = ff_arena_mark(&arena);
+            const auto buffer = arena.buffer;
+
+            for (size_t repeat = 0; repeat < 16; repeat++)
+            {
+                const ff_string_view missing = ff_file_module_path((HINSTANCE)&arena, &arena);
+                Assert::AreEqual((size_t)0, missing.count);
+                Assert::IsTrue(marker == ff_arena_mark(&arena));
+                Assert::IsTrue(buffer == arena.buffer);
+            }
+
+            wchar_t wide[32768];
+            const DWORD module_count = GetModuleFileNameW(nullptr, wide, (DWORD)std::size(wide));
+            Assert::IsTrue(module_count > 0 && module_count < std::size(wide));
+            ff_arena_declare_stack(expected_arena, 4096);
+            ff_wstring_view wide_view{};
+            wide_view.data = wide;
+            wide_view.count = module_count;
+            const ff_string_view expected_module = ff_wide_to_utf8(wide_view, &expected_arena, false);
+            const ff_string_view module = ff_file_module_path(nullptr, &arena);
+            Assert::IsTrue(ff_string_equal(expected_module, module));
+            Assert::IsTrue(module.data == (const char*)marker);
+            Assert::IsTrue(ff_arena_mark(&arena) == marker + module.count);
+
+            const DWORD temp_count = GetTempPathW((DWORD)std::size(wide), wide);
+            Assert::IsTrue(temp_count > 0 && temp_count < std::size(wide));
+            wide_view.count = temp_count;
+            const ff_string_view expected_temp = ff_wide_to_utf8(wide_view, &expected_arena, false);
+            const ff_arena_marker before_temp = ff_arena_mark(&arena);
+            const ff_string_view temp = ff_file_temp_path(&arena);
+            Assert::IsTrue(ff_string_equal(expected_temp, temp));
+            Assert::IsTrue(temp.data == (const char*)before_temp);
+            Assert::IsTrue(ff_arena_mark(&arena) == before_temp + temp.count);
+            Assert::IsTrue(ff_string_equal(expected_module, module));
+            Assert::IsTrue(ff_string_equal(sibling, FF_SVL("keep sibling")));
+            ff_arena_destroy(&expected_arena);
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(stat_reports_size_and_time)
         {
             scoped_dir dir("stat");

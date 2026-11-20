@@ -91,10 +91,8 @@ static void read_palette(png_structp png, png_infop info, ff_png_image* image)
     image->has_palette = true;
 }
 
-bool ff_png_decode(ff_span png_bytes, ff_arena* arena, bool keep_palette, ff_png_image* image)
+static bool decode_png(ff_span png_bytes, ff_arena* arena, ff_arena* row_arena, bool keep_palette, ff_png_image* image)
 {
-    FF_ASSERT_RET_VAL(image && arena, false);
-
     *image = (ff_png_image){ 0 };
 
     FF_CHECK_RET_VAL(png_bytes.data && png_bytes.size > s_signature_size, false);
@@ -110,16 +108,9 @@ bool ff_png_decode(ff_span png_bytes, ff_arena* arena, bool keep_palette, ff_png
         png_error_callback, png_warning_callback);
     png_infop info = png_create_info_struct(png);
 
-    // The row pointer array is a decode-time temporary, so it comes from a stack arena that only
-    // spills to the heap for unusually tall images.
-    ff_arena_declare_stack(row_arena, PNG_STACK_ROWS * sizeof(png_bytep));
-
-    // libpng reports errors by longjmp'ing here. Every allocation made below this point is either
-    // in the caller's arena or in row_arena, both of which are cleaned up on this path too.
     if (setjmp(png_jmpbuf(png)))
     {
         png_destroy_read_struct(&png, &info, NULL);
-        ff_arena_destroy(&row_arena);
         *image = (ff_png_image){ 0 };
         return false;
     }
@@ -213,7 +204,7 @@ bool ff_png_decode(ff_span png_bytes, ff_arena* arena, bool keep_palette, ff_png
         image->indexes = ff_arena_alloc_type(arena, uint8_t, (size_t)width * (size_t)height);
     }
 
-    png_bytep* rows = ff_arena_alloc_type(&row_arena, png_bytep, height);
+    png_bytep* rows = ff_arena_alloc_type(row_arena, png_bytep, height);
 
     uint8_t* const decode_target = as_indexes ? image->indexes : image->pixels;
 
@@ -231,7 +222,21 @@ bool ff_png_decode(ff_span png_bytes, ff_arena* arena, bool keep_palette, ff_png
     }
 
     png_destroy_read_struct(&png, &info, NULL);
-    ff_arena_destroy(&row_arena);
-
     return true;
+}
+
+bool ff_png_decode(ff_span png_bytes, ff_arena* arena, bool keep_palette, ff_png_image* image)
+{
+    FF_ASSERT_RET_VAL(image && arena, false);
+
+    const ff_arena_marker marker = ff_arena_mark(arena);
+    ff_arena_declare_stack(row_arena, PNG_STACK_ROWS * sizeof(png_bytep));
+    const bool decoded = decode_png(png_bytes, arena, &row_arena, keep_palette, image);
+    ff_arena_destroy(&row_arena);
+    if (!decoded)
+    {
+        ff_arena_rewind(arena, marker);
+    }
+
+    return decoded;
 }

@@ -204,6 +204,8 @@ ff_span ff_stream_read(ff_stream* stream, ff_arena* arena, size_t size, size_t a
         };
     }
 
+    FF_ASSERT_RET_VAL(arena, ff_span_empty());
+    const ff_arena_marker marker = ff_arena_mark(arena);
     uint8_t* dest = (uint8_t*)ff_arena_alloc(arena, size, align);
     size_t total_read = 0;
     while (total_read < size)
@@ -214,6 +216,8 @@ ff_span ff_stream_read(ff_stream* stream, ff_arena* arena, size_t size, size_t a
 
         if (!ReadFile(stream->file, dest + total_read, to_read, &read, NULL))
         {
+            stream->pos += total_read;
+            ff_arena_rewind(arena, marker);
             FF_DEBUG_FAIL_RET_VAL(ff_span_empty());
         }
 
@@ -226,6 +230,12 @@ ff_span ff_stream_read(ff_stream* stream, ff_arena* arena, size_t size, size_t a
     }
 
     stream->pos += total_read;
+    if (!total_read)
+    {
+        ff_arena_rewind(arena, marker);
+        return ff_span_empty();
+    }
+
     return (ff_span)
     {
         .data = dest,

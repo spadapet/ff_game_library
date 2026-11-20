@@ -109,6 +109,57 @@ namespace ff::test::data_persist
                 view_equals(ff_value_as_string(&value), expected);
         }
 
+        TEST_METHOD(failed_parse_rewinds_storage_and_clears_partial_output)
+        {
+            ff_arena_declare_stack(arena, 512);
+            const ff_string_view sibling = ff_string_copy(FF_SVL("keep sibling"), &arena);
+            const ff_arena_marker marker = ff_arena_mark(&arena);
+            const auto buffer = arena.buffer;
+            const std::string prefix = "{\"saved\":\"" + std::string(16384, 'x') + "\"";
+            const std::string invalid[] =
+            {
+                "[]",
+                prefix + ",\"nested\":{\"array\":[1,2,@]}}",
+                prefix + "} true",
+                prefix + ",\"nested\":[{\"value\":1},",
+            };
+
+            for (size_t repeat = 0; repeat < 16; repeat++)
+            {
+                for (const std::string& text : invalid)
+                {
+                    ff_dict dict{};
+                    const char* error_pos = nullptr;
+                    Assert::IsFalse(ff_json_parse(ff_sz_view(text.c_str()), &dict, &arena, &error_pos));
+                    Assert::IsTrue(error_pos >= text.data() && error_pos <= text.data() + text.size());
+                    if (text.back() == 'e')
+                    {
+                        Assert::IsTrue(error_pos == text.data() + text.size() - 4);
+                    }
+                    Assert::AreEqual((size_t)0, dict.count);
+                    Assert::AreEqual((size_t)0, dict.capacity);
+                    Assert::IsNull(dict.keys);
+                    Assert::IsTrue(dict.arena == &arena);
+                    Assert::IsTrue(marker == ff_arena_mark(&arena));
+                    Assert::IsTrue(buffer == arena.buffer);
+                    Assert::IsTrue(ff_string_equal(sibling, FF_SVL("keep sibling")));
+                }
+            }
+
+            ff_dict dict{};
+            const std::string valid = prefix + "}";
+            const char* error_pos = valid.data();
+            Assert::IsTrue(ff_json_parse(ff_sz_view(valid.c_str()), &dict, &arena, &error_pos));
+            Assert::IsNull(error_pos);
+            Assert::AreEqual((size_t)1, dict.count);
+            const ff_value* saved = ff_dict_get(&dict, FF_SVL("saved"));
+            Assert::IsNotNull(saved);
+            const ff_string_view value = ff_value_as_string(saved);
+            Assert::AreEqual((size_t)16384, value.count);
+            Assert::AreEqual(0, memcmp(value.data, valid.data() + 10, value.count));
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(parse_rejects_invalid_utf8)
         {
             ff_arena arena{};

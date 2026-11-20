@@ -4,6 +4,14 @@ This file records actionable findings from the 2026-09-30 review of `ff.base.c`,
 
 The initial review reported 24 numbered findings. The two independent arena-retention defects grouped in its DX12 allocation finding are tracked separately here, giving 25 initial entries.
 
+## Current status (reconciled 2026-10-18)
+
+- All 45 indexed findings are resolved: 44 are **Fixed** and FFC-022 is **Not a bug**. There are no recorded Open, In progress, or Deferred findings.
+- FFC-001 through FFC-028 and FFC-031 through FFC-034 are already present in committed history through `86ca746b` (`Avoid local heap arenas (use global)`). FFC-035 through FFC-047 remain implemented in staged or unstaged working-tree changes; **Fixed** does not imply committed.
+- FFC-021's detailed status has been corrected to match its index and implementation. The locale-independent conversion and its regression test were committed in `a5de7fa5` (`Fixes in rect and json`). FFC-026's obsolete reference to FFC-002 as unresolved has also been corrected.
+- The latest recorded validation is the 2026-10-17 Debug/x64 and Release/x64 builds and 283 related passing tests per configuration. The earlier 1,327-test runs below are historical evidence, not a full-suite run of the latest changes. This documentation reconciliation did not rerun tests or constitute a new code audit.
+- The arena-failure follow-ups are already tracked as FFC-042 through FFC-047. No additional code defect was established during reconciliation; the next unused ID remains FFC-048. IDs FFC-029 and FFC-030 have no entries in this file and are not being assigned new findings here.
+
 ## Baseline and evidence
 
 - Recorded: 2026-09-30.
@@ -15,7 +23,7 @@ The initial review reported 24 numbered findings. The two independent arena-rete
 
 ## Tracking conventions
 
-Use permanent IDs in commit messages and related issues. Do not renumber or reuse IDs, including removed findings. Add new entries with the next unused ID, currently **FFC-042**, and update the index. Keep resolved entries as history.
+Use permanent IDs in commit messages and related issues. Do not renumber or reuse IDs, including removed findings. Add new entries with the next unused ID, currently **FFC-048**, and update the index. Keep resolved entries as history.
 
 **Priority:** P1 = high-priority corruption, lifetime, synchronization, or deadlock defect; P2 = other concrete correctness, recovery, or sustained resource/performance defect. Priority is not a security severity rating.
 
@@ -65,9 +73,15 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 | FFC-036 | P2 | Fixed | Command-cache reset retries overwrite owned command allocators |
 | FFC-037 | P2 | Fixed | Task initialization publishes an unchecked cleanup-group creation failure |
 | FFC-038 | P1 | Fixed | Draw-state destruction needs an explicit GPU-retirement guarantee |
-| FFC-039 | P2 | Deferred | Optional rollback of failed PNG output allocations |
-| FFC-040 | P2 | Deferred | Optional rollback of failed borrowed-arena cache initialization |
+| FFC-039 | P2 | Fixed | Optional rollback of failed PNG output allocations |
+| FFC-040 | P2 | Fixed | Optional rollback of failed borrowed-arena cache initialization |
 | FFC-041 | P1 | Fixed | Command wrappers may outlive command caches during device reset |
+| FFC-042 | P2 | Fixed | Failed JSON parsing retains partial output allocations |
+| FFC-043 | P2 | Fixed | Failed or empty file reads retain discarded buffers |
+| FFC-044 | P2 | Fixed | Failed palette initialization retains borrowed CPU storage |
+| FFC-045 | P2 | Fixed | Failed static-buffer upload retains its borrowed CPU copy |
+| FFC-046 | P2 | Fixed | Path helpers retain intermediate wide-string buffers |
+| FFC-047 | P2 | Fixed | Invalid Base64 decoding consumes output arena storage |
 
 ## DX12 synchronization, lifetime, and recovery
 
@@ -89,7 +103,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Parity evidence:** Repository-relative `source\ff.application\graphics\dx12\resource.cpp:272-278` also consumes/clears `global_write_` on the first read.
 
-**Resolution:** Working tree, not committed. Read preparations now add the last writer fence without clearing it. Write preparations still wait on both that writer and accumulated readers before replacing the writer fence.
+**Resolution:** Present in committed history through `86ca746b`. Read preparations now add the last writer fence without clearing it. Write preparations still wait on both that writer and accumulated readers before replacing the writer fence.
 
 **Regression coverage:** `dx12_resource_tests::each_reader_waits_for_the_last_writer` passed in Debug/x64 and Release/x64. It verifies that two readers each inherit the pending writer dependency and that a following writer waits for the prior writer and both readers.
 
@@ -109,7 +123,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Regression scenario:** Establish that both trackers actually contain the resource before destruction, then exercise destruction and submission in both orders above. Reuse the old wrapper storage to make accidental stale access visible. Do not rely on two identical `ff_dx12_buffer_update` calls: its size/hash shortcut can skip the second update entirely, creating no second tracker reference.
 
-**Resolution:** Working tree, not committed. Resource destruction and device reset scan active command caches on the copy, compute, and direct queues, then forget matching entries through each tracker's existing resource index. This removes per-entry intrusive reference nodes and requires no tracker-reset unlinking. Forgotten state retains the native resource and is carried across tracker close chains, including an intermediate tracker that never referenced the resource.
+**Resolution:** Present in committed history through `86ca746b`. Resource destruction and device reset scan active command caches on the copy, compute, and direct queues, then forget matching entries through each tracker's existing resource index. This removes per-entry intrusive reference nodes and requires no tracker-reset unlinking. Forgotten state retains the native resource and is carried across tracker close chains, including an intermediate tracker that never referenced the resource.
 
 **Regression coverage:** `dx12_lifetime_deep_tests::resource_destroy_scans_active_trackers_across_queues` and `dx12_resource_tracker_tests::destroyed_resource_state_flows_through_unreferencing_trackers` cover multi-queue cleanup, wrapper-storage reuse, and forgotten barrier propagation.
 
@@ -237,7 +251,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** The filled circle has the outside color throughout instead of a center-to-edge gradient. The opaque-center/transparent-edge case can disappear entirely.
 
-**Resolution:** Working tree, not committed. The shader classifies vertex IDs 32 and above as inside, covering both the inner outline ring and center vertex 64. Perimeter classification and circle geometry are unchanged.
+**Resolution:** Present in committed history through `86ca746b`. The shader classifies vertex IDs 32 and above as inside, covering both the inner outline ring and center vertex 64. Perimeter classification and circle geometry are unchanged.
 
 **Regression coverage:** GPU-readback tests `a_filled_circle_interpolates_inside_and_outside_colors`, `a_filled_circle_with_transparent_edge_keeps_its_opaque_center_visible`, and `an_outlined_circle_keeps_its_inner_and_outer_ring_colors_and_hole` sample center, gradient, rings, hole, and background pixels on a linear RGBA8 target. Restoring the old classifier makes both filled-circle tests fail in Debug/x64. All 112 selected window, dispatcher, draw-device, and target-window tests pass without skips in Debug/x64 and Release/x64.
 
@@ -395,7 +409,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** Main waits for the worker; the worker waits for main. Shutdown never returns. Windowed applications can encounter the same dependency once their message loop stops.
 
-**Resolution:** Working tree, not committed. `ff_task_destroy` stops thread-pool submissions under the task lock, keeps shutdown-time inline submissions counted, and flushes the supplied main dispatcher until outstanding tasks reach zero. Passing `NULL` drains without pumping. App teardown now drains and pumps before destroying the main window; it then destroys the window and processes its quit message before tearing down the dispatcher. Late sends remain covered because their worker task stays outstanding until the synchronous send returns.
+**Resolution:** Present in committed history through `86ca746b`. `ff_task_destroy` stops thread-pool submissions under the task lock, keeps shutdown-time inline submissions counted, and flushes the supplied main dispatcher until outstanding tasks reach zero. Passing `NULL` drains without pumping. App teardown now drains and pumps before destroying the main window; it then destroys the window and processes its quit message before tearing down the dispatcher. Late sends remain covered because their worker task stays outstanding until the synchronous send returns.
 
 **Regression coverage:** `app_tests::destroy_pumps_early_and_late_worker_sends` passed in Debug/x64 and Release/x64. It sends synchronously from a worker twice with a delay after the first dispatch, verifies the main window is alive for both callbacks, and submits tasks from dispatch callbacks during shutdown. The test has a 10-second method timeout and a bounded start wait. All 65 tests in the resource, tracker, lifetime, app, and task test groups pass in both configurations.
 
@@ -411,7 +425,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** The value of `"a"` becomes 2 instead of remaining 1. This requires neither invalid input on entry nor allocation failure. The API does not prohibit using its returned value as mutation input.
 
-**Resolution:** Working tree, not committed. `ff_dict_set` snapshots a non-null input before clearing matching entries. `internal_ff_dict_add_hash` snapshots its input before growth or writing the new key, protecting both `ff_dict_add` and missing-key insertion through `ff_dict_set`. Values retain shallow ownership, duplicate ordering is unchanged, and null still means removal for `set` and no insertion for `add`. Previously borrowed entry pointers can still be invalidated by mutation; accepting one as input does not make it stable afterward.
+**Resolution:** Present in committed history through `86ca746b`. `ff_dict_set` snapshots a non-null input before clearing matching entries. `internal_ff_dict_add_hash` snapshots its input before growth or writing the new key, protecting both `ff_dict_add` and missing-key insertion through `ff_dict_set`. Values retain shallow ownership, duplicate ordering is unchanged, and null still means removal for `set` and no insertion for `add`. Previously borrowed entry pointers can still be invalidated by mutation; accepting one as input does not make it stable afterward.
 
 **Regression coverage:** `dict_tests::set_preserves_borrowed_values_during_compaction` covers self-assignment, another entry, and duplicate removal while checking survivor values and ordering. `borrowed_values_survive_add_and_set_growth` exercises both APIs at capacities 1, 3, and 8, with verified in-place growth and forced relocation. `set_borrowed_array_preserves_shallow_storage` checks that an aliased array retains its payload pointer, count, and contents. All 243 selected dictionary, immutable-dictionary, and JSON tests pass in Debug/x64 and Release/x64 without skips (2026-09-30).
 
@@ -429,7 +443,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Related surface:** Extracting and saving an already-nested immutable dictionary can change its alignment phase too (`build_idict_emit_dict` and the save path). Fix both embedding and extraction/standalone serialization, not just one example offset.
 
-**Resolution:** Working tree, not committed. Existing 64-byte-aligned blocks retain the raw-copy path and are embedded at 64-byte alignment. Non-64-byte-aligned blocks are temporarily converted to mutable dictionaries and re-emitted with payload offsets aligned for their new location. Standalone saves rebuild non-64-byte-aligned extracted roots too. These temporary conversions borrow strings/data instead of copying payloads into scratch; public `ff_dict_init_from_idict` still deep-copies them. Duplicate ordering, exact two-pass construction, and serialized bounds remain intact. The version-6 format is unchanged and existing valid files remain readable; malformed old output is not repaired on load.
+**Resolution:** Present in committed history through `86ca746b`. Existing 64-byte-aligned blocks retain the raw-copy path and are embedded at 64-byte alignment. Non-64-byte-aligned blocks are temporarily converted to mutable dictionaries and re-emitted with payload offsets aligned for their new location. Standalone saves rebuild non-64-byte-aligned extracted roots too. These temporary conversions borrow strings/data instead of copying payloads into scratch; public `ff_dict_init_from_idict` still deep-copies them. Duplicate ordering, exact two-pass construction, and serialized bounds remain intact. The version-6 format is unchanged and existing valid files remain readable; malformed old output is not repaired on load.
 
 **Regression coverage:** Before the fix, Debug/x64 tests `immutable_children_preserve_over_alignment_through_nested_arrays`, `extracted_immutable_child_rebuilds_alignment_when_embedded`, and `extracted_immutable_child_rebuilds_alignment_when_saved` failed validated reloads. They now cover actual per-item 64-byte alignment, bytes, metadata, nested dictionaries/arrays, duplicate ordering, mutable conversion, and unchanged source blocks. All 249 selected dictionary, immutable-dictionary, and JSON tests pass without skips in Debug/x64 and Release/x64, including acceptance of 8-byte-aligned buffers whose payloads need no stronger alignment.
 
@@ -445,7 +459,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** The resulting child is not a valid empty dictionary representation. Validated reload fails, and querying the child can read outside the serialized block.
 
-**Resolution:** Working tree, not committed. Null-data immutable children use the existing empty mutable-dictionary emitter, producing an actual zero-entry header. Empty dictionaries remain distinct from absent, empty-value, and null entries; allocated empty immutable dictionaries remain supported.
+**Resolution:** Present in committed history through `86ca746b`. Null-data immutable children use the existing empty mutable-dictionary emitter, producing an actual zero-entry header. Empty dictionaries remain distinct from absent, empty-value, and null entries; allocated empty immutable dictionaries remain supported.
 
 **Regression coverage:** Before the fix, the sole-child fixture in `empty_immutable_children_remain_distinct_from_null_and_absent` failed validated reload in Debug/x64. It now also covers querying/saving the extracted empty child, multiple empty siblings, empty children in arrays alongside populated/null entries, allocated empty children, and conversion back to mutable dictionaries. It passes in Debug/x64 and Release/x64 as part of the 249 related tests above.
 
@@ -461,7 +475,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** Expected `"cdabcd"`; actual `"ababcd"`. The move changes the source slice from `"cd"` to `"ab"` before the copy. Simply changing the final `memcpy` to `memmove` does not repair that ordering.
 
-**Resolution:** Working tree, not committed. Insertion detects overlap with the current buffer using integer-address differences and snapshots overlapping input with `ff_string_copy` before growing or shifting. The separate 1024-byte stack-backed scratch arena preserves in-place builder growth; large copies spill and are destroyed after insertion rather than retained in the builder's arena. Non-overlapping input retains the direct path. Self-substrings and full builder views remain supported as append/insert input; appending already works because arena relocation retains the old allocation and append does not shift existing text.
+**Resolution:** Present in committed history through `86ca746b`. Insertion detects overlap with the current buffer using integer-address differences and snapshots overlapping input with `ff_string_copy` before growing or shifting. The separate 1024-byte stack-backed scratch arena preserves in-place builder growth; large copies spill and are destroyed after insertion rather than retained in the builder's arena. Non-overlapping input retains the direct path. Self-substrings and full builder views remain supported as append/insert input; appending already works because arena relocation retains the old allocation and append does not shift existing text.
 
 **Regression coverage:** Before the fix, `insert_self_substrings_preserves_original_bytes` failed its byte comparison in Debug/x64. It now covers substrings, full views, and empty views at multiple positions with spare capacity, verified in-place growth, and forced relocation. `insert_large_self_view_preserves_binary_bytes` exercises a 2048-byte snapshot, including embedded zero bytes; `insert_view_starting_before_builder_preserves_overlap` covers an overlapping view that begins before the builder buffer; `append_self_views_survive_growth` verifies existing self-append behavior. All 43 string-builder tests pass without skips in Debug/x64 and Release/x64.
 
@@ -479,7 +493,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** Saving and validated loading reject the accepted structure. Direct conversion through `ff_dict_init_from_idict` can silently replace the excessive-depth scalar with `ff_value_type_empty`, losing data.
 
-**Resolution:** Working tree, not committed. At the user's request, remove all arbitrary recursion-depth limits from JSON parsing, immutable validation, and mutable conversion. Keep structural, alignment, bounds, and forward-array-offset checks. Recursive operations remain subject to available stack and memory; this is not a promise of unlimited nesting.
+**Resolution:** Present in committed history through `86ca746b`. At the user's request, remove all arbitrary recursion-depth limits from JSON parsing, immutable validation, and mutable conversion. Keep structural, alignment, bounds, and forward-array-offset checks. Recursive operations remain subject to available stack and memory; this is not a promise of unlimited nesting.
 
 **Regression coverage:** 512 nested JSON arrays, a 128-level dictionary save/validated-load/mutable-conversion round trip, a deep manually wrapped serialized chain, and 160 alternating array/object pairs carried from JSON through immutable save/load and mutable conversion to the original scalar.
 
@@ -497,13 +511,13 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** The logging call deadlocks permanently. The callback contract does not state a prohibition that prevents this otherwise plausible use.
 
-**Resolution:** Working tree, not committed. Remove the logging SRW lock, as requested. Configuration belongs before concurrent logging starts or after it stops; sink cookies must outlive all calls, and sinks synchronize their own mutable state. Single-threaded callbacks may change configuration or log recursively. Concurrent reconfiguration and sink-cookie destruction are deliberately not supported.
+**Resolution:** Present in committed history through `86ca746b`. Remove the logging SRW lock, as requested. Configuration belongs before concurrent logging starts or after it stops; sink cookies must outlive all calls, and sinks synchronize their own mutable state. Single-threaded callbacks may change configuration or log recursively. Concurrent reconfiguration and sink-cookie destruction are deliberately not supported.
 
 **Regression coverage:** A sink queries and disables its type and replaces itself with the previous sink. A separate sink performs bounded recursive logging. Both restore configuration before assertions. The ownership contract is recorded in `base\log.h`.
 
 ### FFC-021: JSON decimal parsing depends on the numeric locale
 
-**Priority:** P2. **Status:** Open. **Evidence:** Source-reviewed. **Origin:** Unclassified.
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; regression-tested in Debug and Release. **Origin:** Unclassified.
 
 **Location:** `data\json.c`, `json_number_value` and the cached C numeric locale.
 
@@ -513,7 +527,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** Valid JSON is rejected depending on unrelated application locale configuration. Integer-only inputs can mask the problem.
 
-**Resolution:** Floating-point tokens use `_strtod_l` with a C numeric locale created once through `InitOnceExecuteOnce`. Each parser caches the locale after its first floating-point token, so integer-only parses do not initialize or query it and later floating-point tokens avoid repeated one-time initialization checks. The process locale is never changed. Integer parsing, complete-token validation, overflow rejection, and underflow behavior are preserved.
+**Resolution:** Committed in `a5de7fa5` (`Fixes in rect and json`). Floating-point tokens use `_strtod_l` with a C numeric locale created once through `InitOnceExecuteOnce`. Each parser caches the locale after its first floating-point token, so integer-only parses do not initialize or query it and later floating-point tokens avoid repeated one-time initialization checks. The process locale is never changed. Integer parsing, complete-token validation, overflow rejection, and underflow behavior are preserved.
 
 **Regression coverage:** `json_tests::decimal_and_exponent_numbers_ignore_numeric_locale` parses decimal and exponent values while the current thread uses an available comma-decimal CRT locale, and checks that large integers retain exact `int64` values. JSON tests pass in Debug/x64 and Release/x64.
 
@@ -565,7 +579,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** Restored placement shifts by the workspace offset. Repeated save/restore cycles can creep the window away from its intended position. Common bottom-taskbar configurations can conceal the mismatch.
 
-**Resolution:** Working tree, not committed. Normal rectangles are converted to screen coordinates using the monitor's work-area offset before storage or fullscreen capture. Saved state version 2 records that coordinate contract; valid version-1 workspace rectangles are migrated on load without changing the 44-byte layout. Monitor identity, dimensions, DPI, and minimum-size checks remain, and the migrated normal rectangle must belong to the recorded monitor. Fullscreen exit restores the normal rectangle before re-maximizing. Initial hidden-window behavior is preserved.
+**Resolution:** Present in committed history through `86ca746b`. Normal rectangles are converted to screen coordinates using the monitor's work-area offset before storage or fullscreen capture. Saved state version 2 records that coordinate contract; valid version-1 workspace rectangles are migrated on load without changing the 44-byte layout. Monitor identity, dimensions, DPI, and minimum-size checks remain, and the migrated normal rectangle must belong to the recorded monitor. Fullscreen exit restores the normal rectangle before re-maximizing. Initial hidden-window behavior is preserved.
 
 **Regression coverage:** DLL-local import overrides simulate additional left/top work-area offsets of 37/53 pixels without changing the desktop. Restoring the old workspace-coordinate capture fails exact screen-rectangle comparisons in `full_screen_round_trip_with_workspace_offsets` and `save_destroy_recreate_with_workspace_offsets` in Debug/x64. Tests also cover version-1 migration, invalid version/monitor/DPI/size rejection, hidden startup, and fullscreen startup/restoration for both saved versions and maximized states. `restored_full_screen_preserves_normal_and_maximized_placement` exposed the missing normal-rectangle restoration before re-maximizing and passes after its fix. All 112 related tests above pass in both configurations.
 
@@ -583,7 +597,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 **Impact:** A valid dispatcher initialization unexpectedly fails, and Debug reports an assertion. Existing registered-class state can hide the race in subsequent runs within the same process.
 
-**Resolution:** Working tree, not committed. Both window types use a shared register-or-verify helper. `ERROR_CLASS_ALREADY_EXISTS` is accepted only after querying the existing class and checking its module, procedure, style, and class/window extra-byte layout. Other OS errors and incompatible same-name classes retain explicit failure reporting. No registration lock or cached-success state is needed.
+**Resolution:** Present in committed history through `86ca746b`. Both window types use a shared register-or-verify helper. `ERROR_CLASS_ALREADY_EXISTS` is accepted only after querying the existing class and checking its module, procedure, style, and class/window extra-byte layout. Other OS errors and incompatible same-name classes retain explicit failure reporting. No registration lock or cached-success state is needed.
 
 **Regression coverage:** `message_class_registration_race` temporarily unregisters the class and uses a DLL-local registration barrier to force eight callers through first registration concurrently. Every thread must create a functioning message window, receive its signal/result, and destroy it; all threads join before imports/class registration are restored. Restoring the old lookup-then-register logic produces seven failed registrations/assertions in Debug/x64. `incompatible_message_class_is_rejected` checks rejection and configuration-specific assert counts. The window and dispatcher groups pass as part of the 112 related tests in both configurations.
 
@@ -591,7 +605,7 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 
 FFC-019 and FFC-020 above were also traced to this commit. The following three additional regressions were found during the commit review.
 
-**Resolution validation (2026-09-30):** FFC-019, FFC-020, and FFC-026 through FFC-028 are fixed in the uncommitted working tree. The `ff.test.unit.c` project builds in Debug/x64 and Release/x64. In each configuration, all 249 tests selected from `log_tests`, `json_tests`, `idict_tests`, `dx12_resource_tracker_tests`, `dx12_object_cache_tests`, `format_tests`, `dx12_milestone4_tests`, and `dx12_lifetime_deep_tests` pass without skips. This verifies the corrected behavior; the baseline findings remain source-reviewed rather than claiming executed baseline reproductions. No D3D12 debug-layer validation is claimed. Tracker regressions inspect recorded barrier calls directly, and texture regressions perform GPU readbacks.
+**Historical resolution validation (2026-09-30):** FFC-019, FFC-020, and FFC-026 through FFC-028 were fixed in the working tree at validation time and are now present in committed history through `86ca746b`. The `ff.test.unit.c` project built in Debug/x64 and Release/x64. In each configuration, all 249 tests selected from `log_tests`, `json_tests`, `idict_tests`, `dx12_resource_tracker_tests`, `dx12_object_cache_tests`, `format_tests`, `dx12_milestone4_tests`, and `dx12_lifetime_deep_tests` passed without skips. This verifies the corrected behavior; the baseline findings remain source-reviewed rather than claiming executed baseline reproductions. No D3D12 debug-layer validation is claimed. Tracker regressions inspect recorded barrier calls directly, and texture regressions perform GPU readbacks.
 
 ### FFC-026: Forgotten-resource barriers inherit replacement-resource state
 
@@ -607,7 +621,7 @@ FFC-019 and FFC-020 above were also traced to this commit. The following three a
 
 **Impact:** The old allocation receives a VERTEX_AND_CONSTANT_BUFFER-to-COPY_DEST barrier instead of its valid COMMON transition/promotion. Incorrect barriers can cause debug-layer errors or invalid GPU execution.
 
-**Resolution:** Working tree, not committed. Live entries snapshot native resource identity; predecessor lookups require identity matches, and a reused wrapper resets the predecessor entry before merging replacement state. All first barriers resolve before current final states merge. Forgotten barriers and their COM references remain intact. FFC-002's broader multiple-open-tracker wrapper-lifetime problem is a separate unresolved issue.
+**Resolution:** Present in committed history through `86ca746b`. Live entries snapshot native resource identity; predecessor lookups require identity matches, and a reused wrapper resets the predecessor entry before merging replacement state. All first barriers resolve before current final states merge. Forgotten barriers and their COM references remain intact. The separate multiple-open-tracker wrapper-lifetime problem is resolved under FFC-002.
 
 **Regression coverage:** Four recorded-barrier cases cover COMMON buffer promotion, preservation of a required forgotten transition, use of a matching predecessor before replacement-state merging, and rejection of a predecessor belonging to another native allocation. Assertions inspect native resource pointers and StateBefore/StateAfter rather than relying on final tracker state alone.
 
@@ -625,7 +639,7 @@ FFC-019 and FFC-020 above were also traced to this commit. The following three a
 
 **Impact:** A valid descriptor fails key construction and never reaches `CreateGraphicsPipelineState`.
 
-**Resolution:** Working tree, not committed. Encode an absent explicit root as a zero-length root-signature key component, retaining shader bytecode in the key. Explicit non-null roots still require cache membership, and full-content key comparisons remain unchanged.
+**Resolution:** Present in committed history through `86ca746b`. Encode an absent explicit root as a zero-length root-signature key component, retaining shader bytecode in the key. Explicit non-null roots still require cache membership, and full-content key comparisons remain unchanged.
 
 **Regression coverage:** Create and reuse a real PSO from compiled embedded-root shaders; separately create/reuse its explicit-root form. Check stable null-root hashes, sensitivity to shader content, and rejection of foreign explicit roots.
 
@@ -645,7 +659,7 @@ FFC-019 and FFC-020 above were also traced to this commit. The following three a
 
 **Impact:** Uploads fail, render-target flags are omitted, and valid optimized clears are rejected. Other omitted scalar/vector and packed color formats are affected too.
 
-**Resolution:** Working tree, not committed. Expand metadata across conventional scalar/vector, packed-color, and BC1-BC7 formats. Texture creation queries device render-target support rather than relying on the convenience table. Uploads preserve block rows and small-mip block extents, copy only meaningful source bytes into aligned staging rows, and validate pitch, bounds, block alignment, and overflow. Unsupported multi-plane video layouts still return zero from layout helpers; this does not add a planar upload API.
+**Resolution:** Present in committed history through `86ca746b`. Expand metadata across conventional scalar/vector, packed-color, and BC1-BC7 formats. Texture creation queries device render-target support rather than relying on the convenience table. Uploads preserve block rows and small-mip block extents, copy only meaningful source bytes into aligned staging rows, and validate pitch, bounds, block alignment, and overflow. Unsupported multi-plane video layouts still return zero from layout helpers; this does not add a planar upload API.
 
 **Regression coverage:** Format-family row-layout and overflow cases; padded-source GPU upload/readback for representative floating-point, normalized, packed and integer formats; BC1-BC7 block rows and 2x2/1x1 mips; invalid row/block-region guards; and optimized HDR target clears checked by GPU readback. Tests compare layout helpers against native `GetCopyableFootprints` output.
 
@@ -655,7 +669,7 @@ This audit covers `ff.base.c`, including COM references, handles, cleanup-owning
 
 **Validation:** Existing Debug/x64 and Release/x64 suites each passed all 1,318 tests, with no failures or skips. A focused lifetime/reset/allocator/cache selection also passed 155 tests in each configuration. These passing baselines do not establish coverage of the newly identified failure paths.
 
-**Initial classification:** FFC-035 through FFC-037 were concrete defects. FFC-038 and FFC-041 needed lifetime-contract decisions, now recorded in their resolutions. FFC-039 and FFC-040 remain optional rollback ideas, not independent allocation leaks under the borrowed-arena contract.
+**Initial classification:** FFC-035 through FFC-037 were concrete defects. FFC-038 and FFC-041 needed lifetime-contract decisions, now recorded in their resolutions. FFC-039 and FFC-040 were optional rollback ideas, not independent allocation leaks under the borrowed-arena contract; their transactional-failure improvements are now implemented.
 
 **Integrated resolution validation:** FFC-035 through FFC-038 and FFC-041 are fixed in the uncommitted working tree. Unit and sample projects build in Debug/x64 and Release/x64. All 1,327 unit tests pass in each configuration with no failures or skips. Palette and sprite-performance samples exit successfully in both configurations, exercising graphics shutdown. New regression scenarios below are executed; historical baseline evidence is not retroactively classified as reproduced.
 
@@ -741,7 +755,7 @@ Command-fence wrappers now use a reusable global DX12-lifetime slot pool. Helper
 
 ### FFC-039: Optional rollback of failed PNG output allocations
 
-**Priority:** P2. **Status:** Deferred. **Evidence:** Source-reviewed. **Origin:** Unclassified.
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; rollback regression-tested. **Origin:** Unclassified.
 
 **Location:** `data\png.c:119-124, 207-226`, `ff_png_decode` and its libpng longjmp cleanup; repository-relative `test\ff.test.unit.c\base\png_tests.cpp:517-534`.
 
@@ -751,11 +765,13 @@ Command-fence wrappers now use a reusable global DX12-lifetime slot pool. Helper
 
 **Regression scenario:** Decode a PNG with a valid header truncated during image data repeatedly into the same reusable arena. If transactional rollback is adopted, verify the pre-call marker is restored, output is empty, and a subsequent valid decode works in both configurations.
 
-**Deferral reason:** This is arena-owned retention, not a lost OS handle or independent allocation leak. The current owner-reclamation contract does not promise failed calls leave the arena unchanged; rollback would be an intentional API improvement.
+**Resolution (2026-10-17):** Working tree, not committed. The public decode wrapper marks output storage, calls a private decoder, destroys row scratch, and rewinds output on every false result. Mutable row-arena storage lives in the caller of the setjmp-containing helper, so its state remains defined after libpng longjmp even when row pointers spill to the heap. Libpng objects are destroyed before returning; failed output remains zeroed. This intentionally strengthens the API's failure contract, without changing successful output ownership or CPU allocation-failure policy. The unit project builds and all 44 PNG/resource tests pass in Debug/x64 and Release/x64, with no failures or skips.
+
+**Regression coverage:** `png_tests::late_failures_rewind_output_and_clean_up_spilled_rows` decodes 3,000-row RGBA and retained-palette images with the final IEND chunk removed. Each path fails 32 times after pixel/index allocation and row-scratch spill; it verifies the exact marker and original active buffer are restored, prior sentinel bytes survive, and all output fields/palette bytes are zero. Subsequent complete decodes verify exact RGBA and retained-index content. Reusable spare capacity may remain; no exact physical-allocation rollback is promised.
 
 ### FFC-040: Optional rollback of failed borrowed-arena cache initialization
 
-**Priority:** P2. **Status:** Deferred. **Evidence:** Source-reviewed. **Origin:** Unclassified.
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; rollback regression-tested. **Origin:** Unclassified.
 
 **Location:** `resources\resource_cache.c:67-91, 100-128, 185-212`, `cache_init`, `cache_fail`, public initializers, and `ff_resource_cache_destroy`; resource-module addition rollback in `resources\resource_module.c`.
 
@@ -765,7 +781,9 @@ Command-fence wrappers now use a reusable global DX12-lifetime slot pool. Helper
 
 **Regression scenario:** Repeatedly initialize directly with a borrowed arena using a missing directory and a malformed pack. If rollback is adopted, verify unchanged arena markers, closed mappings/handles, inert cache state, and successful subsequent valid initialization.
 
-**Deferral reason:** README explicitly assigns borrowed-allocation reclamation to the arena owner. This is optional failure-path space reuse, not a confirmed ownership-contract violation or an independently leaked allocation.
+**Resolution (2026-10-17):** Working tree, not committed. All three direct cache initializers capture the borrowed arena's pre-call marker. Their shared failure helper logs while the source path remains live, destroys owned mappings/private storage, zeroes the cache, then rewinds borrowed storage. Invalid path rejection remains allocation-free. Successful initialization and destruction keep the existing owner-reclamation contract. Module-level rollback remains valid around the inner transaction. The unit project builds and all 44 PNG/resource tests pass in Debug/x64 and Release/x64, with no failures or skips.
+
+**Regression coverage:** `resources_tests::direct_cache_failures_rewind_borrowed_storage_and_preserve_siblings` repeats seven failure cases 16 times: missing/non-directory/invalid paths, missing/corrupt pack files, empty pack bytes, and a corrupt pack large enough to spill output storage. It checks inert state, exact marker/active-buffer restoration, repeated destruction, and unchanged sibling data. It deletes the failed pack to verify file/mapping release and then successfully initializes file, directory, and memory caches. Successful borrowed-cache destruction preserves the committed marker. Debug exercises copied pack files; Release exercises memory mappings. Existing module rollback and owned-cache failure tests remain applicable.
 
 ### FFC-041: Command wrappers may outlive command caches during device reset
 
@@ -800,6 +818,82 @@ Command-fence wrappers now use a reusable global DX12-lifetime slot pool. Helper
 - Do not classify normal reusable arena capacity as a leak. FFC-007 and FFC-008 concern storage whose pointers are abandoned and cannot be reused.
 - Respect explicit GPU-retirement preconditions for low-level descriptors, draw states, and caches. Immediate release under an existing documented retirement precondition was not reported as a separate bug.
 - Ordinary texture-content loss on device reset and explicitly deferred graphics features were not counted as these findings. Do not promise complete C++ feature parity merely by closing this backlog.
+
+## Arena-failure rollback follow-ups (2026-10-17)
+
+These changes strengthen failure contracts rather than claim independent heap leaks. Successful borrowed-object destruction still leaves storage reclamation to its owner. Rollback restores the allocation frontier but can retain reusable spare capacity. The unit project builds in Debug/x64 and Release/x64; all 124 tests in the five directly affected suites and 159 related PNG/resource/draw/reset tests pass in each configuration, with no failures or skips.
+
+### FFC-042: Failed JSON parsing retains partial output allocations
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; regression-tested. **Origin:** Unclassified.
+
+**Location:** `data\json.c`, `ff_json_parse`.
+
+**Cause and trigger:** A malformed nested value or trailing token can fail after strings, arrays, and dictionary entries have been allocated in the output arena. The failed partial dictionary previously remained visible and its allocations stayed consumed.
+
+**Resolution:** Uncommitted working tree. Mark before parsing; on failure reinitialize the dictionary without allocating and rewind output. The empty dictionary retains its arena association and `error_pos` still points into caller-owned input. Root rejection is also allocation-neutral; dictionary initialization itself allocates nothing.
+
+**Regression coverage:** `json_tests::failed_parse_rewinds_storage_and_clears_partial_output` repeats early, nested, trailing-token, and truncated-document failures, including a 16 KiB string that spills stack-backed output. It checks the exact marker/active buffer, empty output, preserved sibling data and trailing-token error position, then successfully parses the complete document.
+
+### FFC-043: Failed or empty file reads retain discarded buffers
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; regression-tested. **Origin:** Unclassified.
+
+**Location:** `data\stream.c`, `ff_stream_read`.
+
+**Cause and trigger:** File reads allocate the requested buffer before `ReadFile`. A hard OS error or EOF after a stale size snapshot returned no bytes but retained that allocation.
+
+**Resolution:** Uncommitted working tree. Rewind on hard error or a zero-byte result. Preserve nonempty short-read output. Position includes bytes consumed by successful chunks preceding an error; the operation does not promise to rewind the file itself.
+
+**Regression coverage:** `stream_tests::file_read_error_and_empty_read_rewind_storage` repeatedly reads a write-only OS handle to force a real access error after a large allocation. It also reads a short file with an oversized size snapshot and repeatedly hits EOF. Exact marker/active-buffer restoration, Debug-only assert counts, preserved sibling/partial-read bytes, and position are verified in both configurations.
+
+### FFC-044: Failed palette initialization retains borrowed CPU storage
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; regression-tested. **Origin:** Unclassified.
+
+**Location:** `dx12\dx12_palette.c`, `ff_dx12_palette_data_init`.
+
+**Cause and trigger:** Color/hash arrays were allocated before texture creation and upload could fail. Destruction releases owned storage but cannot individually reclaim those arrays from a borrowed arena.
+
+**Resolution:** Uncommitted working tree. Allocate colors and hashes only after texture creation/upload succeeds. Failure destroys partial GPU state without rewinding unrelated shared-arena bookkeeping.
+
+**Regression coverage:** `dx12_milestone4_tests::failed_static_buffer_and_palette_uploads_preserve_borrowed_storage` forces upload allocation rejection by temporarily disabling the upload allocator's ring front-end. It repeats failures with owned and borrowed storage, checks inert state, unchanged marker/active buffer and sibling data, then retries successfully and verifies retained colors/hashes. This tests the upload-failure path, not actual GPU out-of-memory.
+
+### FFC-045: Failed static-buffer upload retains its borrowed CPU copy
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; regression-tested. **Origin:** Unclassified.
+
+**Location:** `dx12\dx12_buffer.c`, `ff_dx12_buffer_init_gpu_static`.
+
+**Cause and trigger:** The persistent CPU copy was allocated before upload-range allocation could fail. Failure destroyed the buffer but left borrowed CPU bytes consumed.
+
+**Resolution:** Uncommitted working tree. Defer the CPU copy until GPU resource creation and upload-range acquisition succeed. Preserve device-reset source data and successful ownership behavior without a broad shared-arena rewind.
+
+**Regression coverage:** The shared regression named in FFC-044 covers repeated owned/borrowed failure cleanup, successful retry, exact CPU contents, safe repeated destruction and committed storage remaining after successful destruction. Existing reset tests verify static-buffer reconstruction.
+
+### FFC-046: Path helpers retain intermediate wide-string buffers
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; regression-tested. **Origin:** Unclassified.
+
+**Location:** `data\file.c`, `ff_file_module_path` and `ff_file_temp_path`.
+
+**Cause and trigger:** Wide-character OS buffers and growth allocations used caller output storage. OS failure retained scratch, while success retained both scratch and the final UTF-8 result.
+
+**Resolution:** Uncommitted working tree. Use independent stack-backed scratch with heap spill, destroy it on every exit, and allocate only the final UTF-8 result in output storage. Temp-path growth uses the API-reported required size; module-path growth guards size overflow.
+
+**Regression coverage:** `file_enum_tests::path_helpers_keep_only_returned_utf8_storage` repeats real invalid-module queries, checking unchanged marker/active buffer. Successful module/temp paths match direct Win32 results and consume exactly their UTF-8 byte counts, preserving older outputs and sibling data. Temp-path OS failure and oversized path growth are source-reviewed, not fault-injected.
+
+### FFC-047: Invalid Base64 decoding consumes output arena storage
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; regression-tested. **Origin:** Unclassified.
+
+**Location:** `data\compression.c`, `ff_decode_base64`.
+
+**Cause and trigger:** Quartet validation occurs after output allocation. Invalid alphabet/padding input could return empty after consuming output storage; the earlier contract explicitly permitted this.
+
+**Resolution:** Uncommitted working tree. At the user's request, strengthen the contract to restore the pre-call marker for invalid input while retaining single-pass validation, padding rules and write bounds. Update repository guidance to remove the old retention allowance.
+
+**Regression coverage:** `compression_tests::decode_base64_rejects_invalid_input` now repeats every existing malformed-input case and 32 KiB inputs invalidated at each position of the final quartet. It checks an empty result, exact marker/active-buffer restoration, preserved sibling bytes and subsequent valid decoding. Existing padded-output boundary tests still pass.
 
 ## New finding template
 
