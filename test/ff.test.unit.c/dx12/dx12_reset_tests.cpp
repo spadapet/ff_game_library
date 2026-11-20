@@ -59,6 +59,34 @@ namespace ff::test::dx12
             ff_dx12_destroy();
         }
 
+        TEST_METHOD(commands_retained_across_reset_cannot_touch_reused_cache)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+
+            ff_dx12_queue* queue = ff_dx12_direct_queue();
+            ff_dx12_commands stale{};
+            Assert::IsTrue(ff_dx12_queue_new_commands(queue, &stale));
+            ff_dx12_command_cache* old_cache = stale.cache;
+            const uint64_t old_generation = stale.generation;
+
+            Assert::IsTrue(ff_dx12_reset_device(true));
+            Assert::IsFalse(ff_dx12_commands_valid(&stale));
+            Assert::AreNotEqual(old_generation, queue->generation);
+
+            ff_dx12_commands replacement{};
+            Assert::IsTrue(ff_dx12_queue_new_commands(queue, &replacement));
+            Assert::IsTrue(replacement.cache == old_cache);
+            Assert::IsTrue(ff_dx12_commands_valid(&replacement));
+
+            ff_dx12_commands_destroy(&stale);
+            ff_dx12_commands_destroy(&stale);
+            Assert::IsTrue(ff_dx12_commands_valid(&replacement));
+            Assert::IsNotNull(replacement.cache->allocator);
+
+            ff_dx12_commands_destroy(&replacement);
+            ff_dx12_wait_for_idle();
+        }
+
         TEST_METHOD(reset_is_a_no_op_when_the_device_is_healthy)
         {
             Assert::IsTrue(ff_dx12_init(nullptr));

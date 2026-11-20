@@ -21,6 +21,7 @@ typedef struct ff_dx12_cpu_descriptor_allocator ff_dx12_cpu_descriptor_allocator
 typedef struct ff_dx12_depth ff_dx12_depth;
 typedef struct ff_dx12_draw_device ff_dx12_draw_device;
 typedef struct ff_dx12_draw_state ff_dx12_draw_state;
+typedef struct ff_dx12_fence ff_dx12_fence;
 typedef struct ff_dx12_fence_values ff_dx12_fence_values;
 typedef struct ff_dx12_gpu_descriptor_allocator ff_dx12_gpu_descriptor_allocator;
 typedef struct ff_dx12_heap ff_dx12_heap;
@@ -38,6 +39,11 @@ typedef struct ff_dx12_texture ff_dx12_texture;
 typedef struct ff_dx12_texture_view ff_dx12_texture_view;
 
 bool internal_ff_dx12_fence_values_copy(ff_dx12_fence_values* destination, const ff_dx12_fence_values* source, ff_arena* arena);
+void internal_ff_dx12_fence_values_remove(ff_dx12_fence_values* values, ff_dx12_fence* fence);
+ff_dx12_fence* internal_ff_dx12_command_fence_alloc(void);
+void internal_ff_dx12_command_fence_free(ff_dx12_fence* fence);
+size_t internal_ff_dx12_command_fence_count(void);
+void internal_ff_dx12_forget_fence(ff_dx12_fence* fence);
 void internal_ff_dx12_forget_resource(ff_dx12_resource* resource);
 size_t internal_ff_dx12_keep_alive_arena_buffer_count(void);
 void internal_ff_dx12_simulate_video_memory_budget(uint64_t budget, uint64_t current_usage);
@@ -56,6 +62,11 @@ ff_dx12_command_cache* internal_ff_dx12_commands_take_cache(ff_dx12_commands* co
 
 void internal_ff_dx12_queue_forget_residency_data(ff_dx12_queue* queue, ff_dx12_residency_data* data);
 void internal_ff_dx12_queue_forget_resource(ff_dx12_queue* queue, ff_dx12_resource* resource);
+void internal_ff_dx12_queue_forget_fence(ff_dx12_queue* queue, ff_dx12_fence* fence);
+void internal_ff_dx12_mem_allocator_forget_fence(ff_dx12_mem_allocator* allocator, ff_dx12_fence* fence);
+void internal_ff_dx12_descriptor_allocator_forget_fence(ff_dx12_cpu_descriptor_allocator* cpu_allocator,
+    ff_dx12_gpu_descriptor_allocator* gpu_allocator, ff_dx12_fence* fence);
+void internal_ff_dx12_residency_forget_fence(ff_dx12_fence* fence);
 void internal_ff_dx12_residency_set_clear(ff_dx12_residency_set* set);
 bool internal_ff_dx12_residency_set_add(ff_arena* arena, ff_dx12_residency_set* set, ff_dx12_residency_data* data);
 void internal_ff_dx12_residency_set_remove(ff_dx12_residency_set* set, ff_dx12_residency_data* data);
@@ -134,3 +145,4 @@ bool internal_ff_dx12_heap_reset(ff_dx12_heap* heap);
 
 void internal_ff_dx12_queue_before_reset(ff_dx12_queue* queue);
 bool internal_ff_dx12_queue_reset(ff_dx12_queue* queue);
+void internal_ff_dx12_simulate_command_cache_reset_failure(size_t stage);

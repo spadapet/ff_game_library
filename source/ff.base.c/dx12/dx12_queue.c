@@ -10,6 +10,8 @@
 
 
 static uint64_t s_residency_gather_generation;
+static uint64_t s_queue_generation;
+static size_t s_command_cache_reset_failure_stage;
 
 void internal_ff_dx12_residency_set_clear(ff_dx12_residency_set* set)
 {
@@ -120,6 +122,40 @@ void internal_ff_dx12_queue_forget_resource(ff_dx12_queue* queue, ff_dx12_resour
     }
 }
 
+void internal_ff_dx12_queue_forget_fence(ff_dx12_queue* queue, ff_dx12_fence* fence)
+{
+    FF_CHECK_RET(queue && fence);
+
+    ff_dx12_command_cache* lists[] = { queue->caches_in_use, queue->caches };
+    for (size_t i = 0; i < _countof(lists); i++)
+    {
+        for (ff_dx12_command_cache* cache = lists[i]; cache; cache = cache->next)
+        {
+            internal_ff_dx12_fence_values_remove(&cache->wait_before_execute, fence);
+        }
+    }
+
+    ff_dx12_queue_allocator_list* allocator_lists[] = { &queue->allocators, &queue->allocators_before };
+    for (size_t i = 0; i < _countof(allocator_lists); i++)
+    {
+        for (ff_dx12_queue_allocator_node* node = allocator_lists[i]->head; node; node = node->next)
+        {
+            if (node->fence_value.fence == fence)
+            {
+                node->fence_value = (ff_dx12_fence_value){ 0 };
+            }
+        }
+    }
+
+    for (ff_dx12_queue_allocator_node* node = queue->allocator_nodes_free; node; node = node->next)
+    {
+        if (node->fence_value.fence == fence)
+        {
+            node->fence_value = (ff_dx12_fence_value){ 0 };
+        }
+    }
+}
+
 static void residency_set_clear_gather_generations(const ff_dx12_residency_set* set)
 {
     for (size_t i = 0; i < set->capacity; i++)
@@ -202,6 +238,7 @@ static ID3D12CommandAllocator* allocator_list_pop_complete(ff_dx12_queue* queue,
 
     ID3D12CommandAllocator* allocator = node->allocator;
     node->allocator = NULL;
+    node->fence_value = (ff_dx12_fence_value){ 0 };
     node->next = queue->allocator_nodes_free;
     queue->allocator_nodes_free = node;
 
@@ -220,6 +257,7 @@ static void allocator_list_release_all(ff_dx12_queue* queue, ff_dx12_queue_alloc
             node->allocator = NULL;
         }
 
+        node->fence_value = (ff_dx12_fence_value){ 0 };
         node->next = queue->allocator_nodes_free;
         queue->allocator_nodes_free = node;
         node = next;
@@ -297,7 +335,8 @@ static void command_cache_destroy(ff_dx12_command_cache* cache)
     }
 
     ff_dx12_resource_tracker_destroy(&cache->resource_tracker);
-    ff_dx12_fence_destroy(&cache->fence);
+    internal_ff_dx12_command_fence_free(cache->fence);
+    cache->fence = NULL;
     internal_ff_dx12_residency_set_clear(&cache->residency_set);
 }
 
@@ -328,19 +367,71 @@ static bool queue_create_device_objects(ff_dx12_queue* queue)
     return true;
 }
 
+static bool command_cache_reset_failure_injected(size_t stage)
+{
+    if (s_command_cache_reset_failure_stage == stage)
+    {
+        s_command_cache_reset_failure_stage = 0;
+        return true;
+    }
+
+    return false;
+}
+
+void internal_ff_dx12_simulate_command_cache_reset_failure(size_t stage)
+{
+    FF_DX12_ASSERT_OWNER();
+    FF_ASSERT_RET(stage >= 1 && stage <= 4);
+    s_command_cache_reset_failure_stage = stage;
+}
+
 static bool command_cache_try_reset_lists(ff_dx12_queue* queue, ff_dx12_command_cache* cache)
 {
     FF_CHECK_RET_VAL(cache && cache->needs_reset, false);
-    FF_CHECK_RET_VAL(allocator_list_front_complete(&queue->allocators) && allocator_list_front_complete(&queue->allocators_before), false);
+    FF_CHECK_RET_VAL((cache->allocator || allocator_list_front_complete(&queue->allocators)) &&
+        (cache->allocator_before || allocator_list_front_complete(&queue->allocators_before)), false);
 
-    cache->allocator = allocator_list_pop_complete(queue, &queue->allocators);
-    cache->allocator_before = allocator_list_pop_complete(queue, &queue->allocators_before);
+    if (!cache->allocator)
+    {
+        cache->allocator = allocator_list_pop_complete(queue, &queue->allocators);
+    }
+    if (!cache->allocator_before)
+    {
+        cache->allocator_before = allocator_list_pop_complete(queue, &queue->allocators_before);
+    }
     FF_ASSERT_RET_VAL(cache->allocator && cache->allocator_before, false);
 
+    if (command_cache_reset_failure_injected(1))
+    {
+        return false;
+    }
     FF_ASSERT_HR_RET_VAL(ID3D12CommandAllocator_Reset(cache->allocator), false);
+
+    if (command_cache_reset_failure_injected(2))
+    {
+        return false;
+    }
     FF_ASSERT_HR_RET_VAL(ID3D12CommandAllocator_Reset(cache->allocator_before), false);
+
+    if (command_cache_reset_failure_injected(3))
+    {
+        return false;
+    }
     FF_ASSERT_HR_RET_VAL(ID3D12GraphicsCommandList1_Reset(cache->list, cache->allocator, NULL), false);
-    FF_ASSERT_HR_RET_VAL(ID3D12GraphicsCommandList_Reset(cache->list_before, cache->allocator_before, NULL), false);
+
+    if (command_cache_reset_failure_injected(4))
+    {
+        FF_ASSERT_HR_RET_VAL(ID3D12GraphicsCommandList1_Close(cache->list), false);
+        return false;
+    }
+
+    HRESULT reset_before_hr = ID3D12GraphicsCommandList_Reset(cache->list_before,
+        cache->allocator_before, NULL);
+    if (FAILED(reset_before_hr))
+    {
+        FF_ASSERT_HR_RET_VAL(ID3D12GraphicsCommandList1_Close(cache->list), false);
+        FF_ASSERT_HR_RET_VAL(reset_before_hr, false);
+    }
 
     cache->needs_reset = false;
     return true;
@@ -365,12 +456,14 @@ static ff_dx12_command_cache* command_cache_acquire(ff_dx12_queue* queue)
     ff_dx12_command_cache* cache = ff_arena_alloc_type(&queue->arena, ff_dx12_command_cache, 1);
     *cache = (ff_dx12_command_cache){ 0 };
     ff_dx12_resource_tracker_init(&cache->resource_tracker);
+    ff_dx12_fence_values_init(&cache->wait_before_execute, &cache->resource_tracker.arena);
 
     ff_arena_declare_stack(name_arena, 256);
     ff_string_view queue_name = ff_wide_to_utf8(ff_wz_view(queue->name), &name_arena, true);
     char fence_name[128];
     _snprintf_s(fence_name, _countof(fence_name), _TRUNCATE, "%.*s fence", FF_SV_FORMAT(queue_name));
-    bool fence_ok = ff_dx12_fence_init(&cache->fence, ff_sz_view(fence_name), 0);
+    cache->fence = internal_ff_dx12_command_fence_alloc();
+    bool fence_ok = ff_dx12_fence_init(cache->fence, ff_sz_view(fence_name), 0);
     ff_arena_destroy(&name_arena);
 
     if (!fence_ok)
@@ -379,7 +472,7 @@ static ff_dx12_command_cache* command_cache_acquire(ff_dx12_queue* queue)
         return NULL;
     }
 
-    ff_dx12_fence_set_owner_queue(&cache->fence, queue->command_queue);
+    ff_dx12_fence_set_owner_queue(cache->fence, queue->command_queue);
 
     cache->allocator = new_allocator(queue, &queue->allocators, FF_WSVL(L"allocator"));
     cache->allocator_before = new_allocator(queue, &queue->allocators_before, FF_WSVL(L"allocator before"));
@@ -411,6 +504,11 @@ bool ff_dx12_queue_init(ff_dx12_queue* queue, ff_string_view name, D3D12_COMMAND
     *queue = (ff_dx12_queue){ 0 };
     ff_arena_init_heap_global(&queue->arena, 4096);
     queue->type = type;
+    queue->generation = ++s_queue_generation;
+    if (!queue->generation)
+    {
+        queue->generation = ++s_queue_generation;
+    }
 
     ff_arena_declare_stack(name_arena, 256);
     ff_wstring_view wide_name = ff_utf8_to_wide(name, &name_arena, true);
@@ -434,20 +532,26 @@ static void queue_release_device_objects(ff_dx12_queue* queue, bool preserve_are
         ff_dx12_queue_wait_for_idle(queue);
     }
 
-    for (ff_dx12_command_cache* cache = queue->caches; cache; cache = cache->next)
+    while (queue->caches)
     {
+        ff_dx12_command_cache* cache = queue->caches;
+        queue->caches = cache->next;
+        cache->next = NULL;
+        internal_ff_dx12_forget_fence(cache->fence);
         command_cache_destroy(cache);
     }
-    queue->caches = NULL;
 
     // Caches only leave this list on a successful execute, so anything still on it belongs to
     // commands that were abandoned without being executed. Their lists, allocators, fences, and
     // trackers all hold references on the device, which would otherwise keep it alive forever.
-    for (ff_dx12_command_cache* cache = queue->caches_in_use; cache; cache = cache->next)
+    while (queue->caches_in_use)
     {
+        ff_dx12_command_cache* cache = queue->caches_in_use;
+        queue->caches_in_use = cache->next;
+        cache->next = NULL;
+        internal_ff_dx12_forget_fence(cache->fence);
         command_cache_destroy(cache);
     }
-    queue->caches_in_use = NULL;
 
     allocator_list_release_all(queue, &queue->allocators);
     allocator_list_release_all(queue, &queue->allocators_before);
@@ -474,17 +578,28 @@ static void queue_release_device_objects(ff_dx12_queue* queue, bool preserve_are
     }
 }
 
+static void queue_advance_generation(ff_dx12_queue* queue)
+{
+    queue->generation = ++s_queue_generation;
+    if (!queue->generation)
+    {
+        queue->generation = ++s_queue_generation;
+    }
+}
+
 void ff_dx12_queue_destroy(ff_dx12_queue* queue)
 {
     FF_CHECK_RET(queue);
-    internal_ff_dx12_remove_device_child(&queue->device_child);
+    queue_advance_generation(queue);
     queue_release_device_objects(queue, false);
+    internal_ff_dx12_remove_device_child(&queue->device_child);
 }
 
 void internal_ff_dx12_queue_before_reset(ff_dx12_queue* queue)
 {
     FF_DX12_ASSERT_OWNER();
     FF_CHECK_RET(queue);
+    queue_advance_generation(queue);
     queue_release_device_objects(queue, true);
 }
 
@@ -552,7 +667,7 @@ bool ff_dx12_queue_new_commands(ff_dx12_queue* queue, ff_dx12_commands* commands
     commands->queue = queue;
     commands->cache = cache;
     commands->type = queue->type;
-    ff_dx12_fence_values_init(&commands->wait_before_execute, &cache->resource_tracker.arena);
+    commands->generation = queue->generation;
 
     cache->next = queue->caches_in_use;
     queue->caches_in_use = cache;
@@ -562,7 +677,8 @@ bool ff_dx12_queue_new_commands(ff_dx12_queue* queue, ff_dx12_commands* commands
 
 ff_dx12_fence_value ff_dx12_queue_execute(ff_dx12_queue* queue, ff_dx12_commands* commands)
 {
-    FF_ASSERT_RET_VAL(queue && commands, ((ff_dx12_fence_value) { 0 }));
+    FF_ASSERT_RET_VAL(queue && commands && ff_dx12_commands_valid(commands) && commands->queue == queue,
+        ((ff_dx12_fence_value) { 0 }));
 
     ff_dx12_fence_value fence_value = ff_dx12_commands_next_fence_value(commands);
     ff_dx12_queue_execute_many(queue, &commands, 1);
@@ -584,7 +700,7 @@ void ff_dx12_queue_execute_many(ff_dx12_queue* queue, ff_dx12_commands** command
 
     for (size_t i = 0; i < count; i++)
     {
-        if (commands[i] && ff_dx12_commands_valid(commands[i]))
+        if (commands[i] && ff_dx12_commands_valid(commands[i]) && commands[i]->queue == queue)
         {
             valid[valid_count++] = commands[i];
         }

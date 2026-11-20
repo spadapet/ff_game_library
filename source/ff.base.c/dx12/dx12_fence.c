@@ -6,11 +6,19 @@
 #include "dx12/dx12_fence.h"
 #include "dx12/dx12_globals.h"
 
+static uint64_t s_fence_generation;
+
 bool ff_dx12_fence_init(ff_dx12_fence* fence, ff_string_view name, uint64_t initial_value)
 {
     FF_ASSERT_RET_VAL(fence, false);
 
-    *fence = (ff_dx12_fence){ 0 };
+    uint64_t generation = ++s_fence_generation;
+    if (!generation)
+    {
+        generation = ++s_fence_generation;
+    }
+
+    *fence = (ff_dx12_fence){ .generation = generation };
     fence->completed_value = initial_value ? initial_value : 1;
     fence->next_value = fence->completed_value + 1;
 
@@ -75,7 +83,8 @@ static bool fence_refresh_completed_value(ff_dx12_fence* fence)
 ff_dx12_fence_value ff_dx12_fence_next_value(ff_dx12_fence* fence)
 {
     FF_ASSERT_RET_VAL(fence, ((ff_dx12_fence_value) { 0 }));
-    return (ff_dx12_fence_value){ .fence = fence, .value = fence->next_value };
+    return (ff_dx12_fence_value){ .fence = fence, .value = fence->next_value,
+        .generation = fence->generation };
 }
 
 ff_dx12_fence_value ff_dx12_fence_signal(ff_dx12_fence* fence, ID3D12CommandQueue* queue)
@@ -118,13 +127,15 @@ ff_dx12_fence_value ff_dx12_fence_signal_value(ff_dx12_fence* fence, uint64_t va
         }
     }
 
-    return (ff_dx12_fence_value){ .fence = fence, .value = value };
+    return (ff_dx12_fence_value){ .fence = fence, .value = value,
+        .generation = fence->generation };
 }
 
 ff_dx12_fence_value ff_dx12_fence_signal_later(ff_dx12_fence* fence)
 {
     FF_ASSERT_RET_VAL(fence, ((ff_dx12_fence_value) { 0 }));
-    return (ff_dx12_fence_value){ .fence = fence, .value = fence->next_value++ };
+    return (ff_dx12_fence_value){ .fence = fence, .value = fence->next_value++,
+        .generation = fence->generation };
 }
 
 void ff_dx12_fence_wait(ff_dx12_fence* fence, uint64_t value, ID3D12CommandQueue* queue)
@@ -181,6 +192,11 @@ bool ff_dx12_fence_complete(ff_dx12_fence* fence, uint64_t value)
 {
     FF_ASSERT_RET_VAL(fence, false);
 
+    if (!fence->fence)
+    {
+        return true;
+    }
+
     // Single-threaded v1: the old code took completed_value_mutex here.
     if (value > fence->completed_value)
     {
@@ -196,18 +212,25 @@ bool ff_dx12_fence_wait_is_pending(ff_dx12_fence* fence, uint64_t value)
     return ff_dx12_fence_complete(fence, value) || value <= fence->signaled_value;
 }
 
-bool ff_dx12_fence_value_wait_is_pending(ff_dx12_fence_value value)
+static bool fence_value_current(ff_dx12_fence_value value)
 {
-    return !value.fence || ff_dx12_fence_wait_is_pending(value.fence, value.value);
+    return ff_dx12_fence_valid(value.fence) &&
+        (!value.generation || value.generation == value.fence->generation);
 }
 
-bool ff_dx12_fence_value_valid(ff_dx12_fence_value value){
-    return value.fence != NULL;
+bool ff_dx12_fence_value_wait_is_pending(ff_dx12_fence_value value)
+{
+    return !fence_value_current(value) || ff_dx12_fence_wait_is_pending(value.fence, value.value);
+}
+
+bool ff_dx12_fence_value_valid(ff_dx12_fence_value value)
+{
+    return fence_value_current(value) && ff_dx12_fence_valid(value.fence);
 }
 
 void ff_dx12_fence_value_signal(ff_dx12_fence_value value, ID3D12CommandQueue* queue)
 {
-    if (value.fence)
+    if (fence_value_current(value))
     {
         ff_dx12_fence_signal_value(value.fence, value.value, queue);
     }
@@ -215,7 +238,7 @@ void ff_dx12_fence_value_signal(ff_dx12_fence_value value, ID3D12CommandQueue* q
 
 void ff_dx12_fence_value_wait(ff_dx12_fence_value value, ID3D12CommandQueue* queue)
 {
-    if (value.fence)
+    if (fence_value_current(value))
     {
         ff_dx12_fence_wait(value.fence, value.value, queue);
     }
@@ -223,7 +246,7 @@ void ff_dx12_fence_value_wait(ff_dx12_fence_value value, ID3D12CommandQueue* que
 
 bool ff_dx12_fence_value_set_event(ff_dx12_fence_value value, HANDLE handle)
 {
-    if (value.fence)
+    if (fence_value_current(value))
     {
         return ff_dx12_fence_set_event(value.fence, value.value, handle);
     }
@@ -237,7 +260,7 @@ bool ff_dx12_fence_value_set_event(ff_dx12_fence_value value, HANDLE handle)
 
 bool ff_dx12_fence_value_complete(ff_dx12_fence_value value)
 {
-    return !value.fence || ff_dx12_fence_complete(value.fence, value.value);
+    return !fence_value_current(value) || ff_dx12_fence_complete(value.fence, value.value);
 }
 
 #define MAX_BATCH_FENCES 16
@@ -286,6 +309,7 @@ void ff_dx12_fence_wait_value_array(ff_dx12_fence_value* values, size_t count, I
     FF_CHECK_RET(values || !count);
 
     uint64_t actual_values[MAX_BATCH_FENCES];
+    uint64_t actual_generations[MAX_BATCH_FENCES];
     ff_dx12_fence* actual_fences[MAX_BATCH_FENCES];
     size_t actual_count = 0;
 
@@ -306,7 +330,7 @@ void ff_dx12_fence_wait_value_array(ff_dx12_fence_value* values, size_t count, I
         bool found = false;
         for (size_t h = 0; h < actual_count; h++)
         {
-            if (actual_fences[h] == value.fence)
+            if (actual_fences[h] == value.fence && actual_generations[h] == value.generation)
             {
                 actual_values[h] = ff_math_max_size((size_t)actual_values[h], (size_t)value.value);
                 found = true;
@@ -326,6 +350,7 @@ void ff_dx12_fence_wait_value_array(ff_dx12_fence_value* values, size_t count, I
 
             actual_fences[actual_count] = value.fence;
             actual_values[actual_count] = value.value;
+            actual_generations[actual_count] = value.generation;
             actual_count++;
         }
     }

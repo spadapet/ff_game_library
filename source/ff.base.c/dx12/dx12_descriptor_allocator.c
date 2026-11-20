@@ -55,6 +55,40 @@ bool ff_dx12_descriptor_buffer_init_ring(ff_dx12_descriptor_buffer* buffer, ff_a
     return true;
 }
 
+static void descriptor_buffer_forget_fence(ff_dx12_descriptor_buffer* buffer, ff_dx12_fence* fence)
+{
+    if (buffer && buffer->type == ff_dx12_descriptor_buffer_type_ring)
+    {
+        for (size_t i = 0; i < buffer->u.ring.ranges_count; i++)
+        {
+            size_t index = (buffer->u.ring.ranges_head + i) % buffer->u.ring.ranges_capacity;
+            if (buffer->u.ring.ranges[index].fence_value.fence == fence)
+            {
+                buffer->u.ring.ranges[index].fence_value = (ff_dx12_fence_value){ 0 };
+            }
+        }
+    }
+}
+
+void internal_ff_dx12_descriptor_allocator_forget_fence(ff_dx12_cpu_descriptor_allocator* cpu_allocator,
+    ff_dx12_gpu_descriptor_allocator* gpu_allocator, ff_dx12_fence* fence)
+{
+    FF_CHECK_RET(fence && (cpu_allocator || gpu_allocator));
+
+    if (cpu_allocator)
+    {
+        for (ff_dx12_descriptor_buffer* buffer = cpu_allocator->buckets; buffer; buffer = buffer->next)
+        {
+            descriptor_buffer_forget_fence(buffer, fence);
+        }
+    }
+
+    if (gpu_allocator)
+    {
+        descriptor_buffer_forget_fence(&gpu_allocator->ring, fence);
+    }
+}
+
 void ff_dx12_descriptor_buffer_destroy(ff_dx12_descriptor_buffer* buffer)
 {
     FF_CHECK_RET(buffer);
@@ -244,6 +278,7 @@ static ff_dx12_descriptor_ring_range* ring_back(ff_dx12_descriptor_buffer* buffe
 static void ring_pop_front(ff_dx12_descriptor_buffer* buffer)
 {
     FF_ASSERT_RET(buffer->u.ring.ranges_count);
+    ring_front(buffer)->fence_value = (ff_dx12_fence_value){ 0 };
     buffer->u.ring.ranges_head = (buffer->u.ring.ranges_head + 1) % buffer->u.ring.ranges_capacity;
     buffer->u.ring.ranges_count--;
 }

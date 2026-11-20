@@ -15,7 +15,7 @@ The initial review reported 24 numbered findings. The two independent arena-rete
 
 ## Tracking conventions
 
-Use permanent IDs in commit messages and related issues. Do not renumber or reuse IDs, including removed findings. Add new entries with the next unused ID, currently **FFC-032**, and update the index. Keep resolved entries as history.
+Use permanent IDs in commit messages and related issues. Do not renumber or reuse IDs, including removed findings. Add new entries with the next unused ID, currently **FFC-042**, and update the index. Keep resolved entries as history.
 
 **Priority:** P1 = high-priority corruption, lifetime, synchronization, or deadlock defect; P2 = other concrete correctness, recovery, or sustained resource/performance defect. Priority is not a security severity rating.
 
@@ -61,6 +61,13 @@ When resolving an entry, record the owner if useful, the actual trigger, affecte
 | FFC-032 | P2 | Fixed | Draw pipeline accepts multisampled targets |
 | FFC-033 | P2 | Fixed | Sprite shaders cannot sample multisampled texture views |
 | FFC-034 | P2 | Fixed | Partial static geometry initialization prevents retry |
+| FFC-035 | P1 | Fixed | Queue destruction leaves surviving consumers with dangling fence pointers |
+| FFC-036 | P2 | Fixed | Command-cache reset retries overwrite owned command allocators |
+| FFC-037 | P2 | Fixed | Task initialization publishes an unchecked cleanup-group creation failure |
+| FFC-038 | P1 | Fixed | Draw-state destruction needs an explicit GPU-retirement guarantee |
+| FFC-039 | P2 | Deferred | Optional rollback of failed PNG output allocations |
+| FFC-040 | P2 | Deferred | Optional rollback of failed borrowed-arena cache initialization |
+| FFC-041 | P1 | Fixed | Command wrappers may outlive command caches during device reset |
 
 ## DX12 synchronization, lifetime, and recovery
 
@@ -641,6 +648,148 @@ FFC-019 and FFC-020 above were also traced to this commit. The following three a
 **Resolution:** Working tree, not committed. Expand metadata across conventional scalar/vector, packed-color, and BC1-BC7 formats. Texture creation queries device render-target support rather than relying on the convenience table. Uploads preserve block rows and small-mip block extents, copy only meaningful source bytes into aligned staging rows, and validate pitch, bounds, block alignment, and overflow. Unsupported multi-plane video layouts still return zero from layout helpers; this does not add a planar upload API.
 
 **Regression coverage:** Format-family row-layout and overflow cases; padded-source GPU upload/readback for representative floating-point, normalized, packed and integer formats; BC1-BC7 block rows and 2x2/1x1 mips; invalid row/block-region guards; and optimized HDR target clears checked by GPU readback. Tests compare layout helpers against native `GetCopyableFootprints` output.
+
+## COM and cleanup lifetime audit (2026-10-15)
+
+This audit covers `ff.base.c`, including COM references, handles, cleanup-owning structs, borrowed storage, initialization failures, repeated destruction, device reset, and GPU retirement. It made no implementation changes. Findings below are source-reviewed unless stated otherwise; proposed fault injection and lifetime reproductions have not been executed.
+
+**Validation:** Existing Debug/x64 and Release/x64 suites each passed all 1,318 tests, with no failures or skips. A focused lifetime/reset/allocator/cache selection also passed 155 tests in each configuration. These passing baselines do not establish coverage of the newly identified failure paths.
+
+**Initial classification:** FFC-035 through FFC-037 were concrete defects. FFC-038 and FFC-041 needed lifetime-contract decisions, now recorded in their resolutions. FFC-039 and FFC-040 remain optional rollback ideas, not independent allocation leaks under the borrowed-arena contract.
+
+**Integrated resolution validation:** FFC-035 through FFC-038 and FFC-041 are fixed in the uncommitted working tree. Unit and sample projects build in Debug/x64 and Release/x64. All 1,327 unit tests pass in each configuration with no failures or skips. Palette and sprite-performance samples exit successfully in both configurations, exercising graphics shutdown. New regression scenarios below are executed; historical baseline evidence is not retroactively classified as reproduced.
+
+### FFC-035: Queue destruction leaves surviving consumers with dangling fence pointers
+
+**Priority:** P1. **Status:** Fixed. **Evidence:** Source-reviewed; corrected lifetime regression-tested. **Origin:** Unclassified.
+
+**Location:** `dx12\dx12_queue.c:271-301, 431-475, 514-520`, command-cache destruction, queue teardown, and `ff_dx12_queue_wait_for_idle`; `dx12\dx12_resource.c:268-289`, global read/write fence storage. Related consumers are memory/descriptor ring records, heap residency fence sets, and the global keep-alive queue.
+
+**Cause:** Resources retain raw `ff_dx12_fence*` values pointing into command caches owned by a queue arena. Queue teardown waits through its separate idle fence, then destroys cached fences and their arena without removing these values from surviving consumers. GPU completion does not make the pointer safe to dereference after its wrapper storage is freed. Ring and residency completion queries have the same raw-pointer dependency.
+
+**Trigger:** Use a resource on a caller-created queue, destroy the queue while keeping the resource alive, then prepare another access or query its stored dependencies. Reusing queue/cache storage can also make an old fence value alias an unrelated new fence lifetime.
+
+**Impact:** Completion checks or dependency preparation can read freed memory, consult an unrelated fence, crash, or wait on the wrong work. The confirmed resource case requires no concurrent device access.
+
+**Fix direction:** Retire, detach, or otherwise make all references to queue-owned fence wrappers safe before destroying their storage. Cover resource reads/writes, residency sets, memory/descriptor rings, keep-alive nodes, and any remaining recording dependency sets; clearing only the resource fields is incomplete. Preserve unrelated queue dependencies, supported queue-destruction ordering, and nonblocking behavior for reserved but unsubmitted work. Keep all device-state changes on the owning thread.
+
+**Regression scenario:** Keep a resource and allocator/residency state alive after submitting work on a caller-created queue, destroy that queue, release or reuse its storage, and access the resource through another queue. Verify actual data and dependency retirement, not just a successful destroy return. Exercise spilled fence sets and multiple surviving queues; bound waits and clean up gates on every exit. Check Debug and Release.
+
+**Resolution:** Working tree, not committed. Before releasing a cache fence, queue teardown detaches it from registered resources, recording wait sets, residency dependencies, memory/descriptor rings, allocator records, and keep-alive nodes. Caches are unlinked before cleanup so subsequent fence-removal scans cannot read already-destroyed tracker storage. Recording waits moved from wrappers into queue-owned caches while retaining tracker-arena backing. Reserved dependencies are removed without waiting; submitted work is retired before teardown.
+
+Command-fence wrappers now use a reusable global DX12-lifetime slot pool. Helper-returned fence values carry generations; retired or reused-slot values report invalid/complete and cannot signal/wait on a replacement fence. Fence-set deduplication includes generation. Pool capacity follows the simultaneous command-cache high-water mark, not repeated queue cycles, and all storage is released at global shutdown. Manual generation-zero values remain source-compatible but require the original fence lifetime; standalone fence storage must still outlive its values. README records these boundaries.
+
+**Regression coverage:** Queue tests verify surviving resource GPU readback bytes after custom-queue destruction, removal of resource/residency/ring/keep-alive dependencies, spilled reserved wait removal without blocking, preservation of unrelated queue waits, and teardown of multiple caches with spilled tracker-backed wait storage. Sixteen sequential custom-queue lifetimes reuse one pool slot without stale-generation aliasing. A mixed stale-high/current-low fence set cannot falsely report completion or signal the replacement fence. The full Debug and Release suites pass.
+
+### FFC-036: Command-cache reset retries overwrite owned command allocators
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; reset-failure handling regression-tested. **Origin:** Unclassified.
+
+**Location:** `dx12\dx12_queue.c:192-208`, allocator-list pop; `command_cache_try_reset_lists:331-347`; `command_cache_acquire:353-359`; `command_cache_destroy:271-302`.
+
+**Cause:** Reset preparation pops two completed allocators, detaching them from their lists and transferring ownership to `cache->allocator` and `cache->allocator_before`. A failing allocator or command-list `Reset` returns false without releasing/requeuing those references or clearing the fields. The cache remains on the recycle list with `needs_reset` set. A later eligible attempt unconditionally overwrites both fields with replacement allocators. Destroy releases only the pointers still stored in the cache.
+
+**Trigger:** A recycled cache obtains both allocators, one Reset fails, and a later acquisition retries that cache with replacement allocators available. This does not depend on a pop returning null or unsupported CPU allocation failure.
+
+**Impact:** The overwritten command-allocator COM references are lost and cannot be recovered by normal queue teardown.
+
+**Fix direction:** Make reset acquisition transactional with respect to both allocator references. On every failure, either retain and explicitly reuse the existing owned allocators, return/release them before another acquisition, or retire the failed cache through complete teardown. Account for failure at each Reset call and preserve allocator GPU-retirement requirements.
+
+**Regression scenario:** Inject failure at each allocator/list Reset in turn, retry acquisition with completed replacement allocators available, then destroy the queue. Verify every transferred reference is released exactly once and no allocator is lost or released while in use.
+
+**Resolution:** Working tree, not committed. Retry only pops missing allocator fields; already-acquired references remain owned by the failed cache and are reused rather than overwritten. If resetting the before-list fails after the main list reset succeeds, the main list is closed before another attempt. All owned references remain reachable through queue destruction.
+
+**Regression coverage:** `dx12_queue_tests::command_cache_reset_failures_retain_allocators_for_retry` injects one failure at each of the two allocator and two command-list reset stages. It verifies retry uses the same cache and allocator identities, holds independent references during queue teardown, and checks their final Releases reach zero. Debug/x64 and Release/x64 pass. The private deterministic stage hook exercises partial-progress control flow; it does not claim to emulate every driver/device-removal failure.
+
+### FFC-037: Task initialization publishes an unchecked cleanup-group creation failure
+
+**Priority:** P2. **Status:** Fixed. **Evidence:** Source-reviewed; failure handling regression-tested. **Origin:** Unclassified.
+
+**Location:** `windows\task.c:106-119`, `ff_task_init`; cleanup-group operations at `:72-77, 135-158`; `windows\task.h`, initializer declaration.
+
+**Cause:** `CreateThreadpoolCleanupGroup` may return null, but initialization passes that value to `SetThreadpoolCallbackCleanupGroup` and sets `s_valid`. Subsequent flush/destruction paths call cleanup-group APIs without a valid group. Their contracts do not establish that null is safe; this is not a claim that a crash is guaranteed.
+
+**Trigger:** The OS fails cleanup-group creation during task initialization. This is a supported OS resource-failure concern, not ordinary arena backing-allocation recovery.
+
+**Impact:** The subsystem publishes unusable state and later supplies invalid cleanup-group arguments during submission or teardown.
+
+**Fix direction:** Preserve the current void API by explicitly reporting failure, unwinding initialized callback-environment state as necessary, and leaving the subsystem inert. Its existing invalid-subsystem path can execute callbacks inline, with destruction harmless after failed initialization. Do not silently turn failure into reported initialization success. Alternatively, return bool and propagate/check the result through all callers, including app initialization, if callers must distinguish thread-pool availability. Do not merely add an ignored return value.
+
+**Regression scenario:** Override cleanup-group creation to return null. Verify no setter/close API receives the invalid group, failure is reported, callbacks follow the chosen contract exactly once, and repeated destroy/reinitialization remains safe in Debug and Release.
+
+**Resolution (2026-10-15):** Working tree, not committed. Failed cleanup-group creation records the OS error through normal logging, destroys the initialized callback environment and arena, and leaves the subsystem inactive. The void API is preserved: submissions use its existing inline path, flush/destruction are harmless, and initialization can be retried.
+
+**Regression coverage:** `task_tests::cleanup_group_failure_runs_inline_and_allows_reinitialization` overrides the DLL-local cleanup-group creation import to fail three times, checks the exact diagnostic and caller-thread/exactly-once callback behavior, flushes and destroys twice after each failure, restores the import, and successfully reinitializes/submits/flushes/destroys. All 33 task/app/draw-state tests pass in both Debug/x64 and Release/x64. No baseline crash reproduction is claimed.
+
+### FFC-038: Draw-state destruction needs an explicit GPU-retirement guarantee
+
+**Priority:** P1. **Status:** Fixed. **Evidence:** Source-reviewed; retirement contract regression-tested. **Origin:** Unclassified.
+
+**Location:** `dx12\dx12_draw_state.c:498-511`, `ff_dx12_draw_state_destroy`; `dx12\dx12_object_cache.c:245-295`, object release; command binding APIs in `dx12\dx12_commands.c`. Repository-relative callers include `test\ff.test.unit.c\dx12\dx12_draw_state_tests.cpp` and `test\ff.test.c\test_app.c`, `destroy_graphics`.
+
+**Observed hazard:** Draw-state destruction immediately returns pinned sampler slots and destroys the cache, releasing root signatures and PSOs. Command wrappers retain raw pointers and GPU descriptor handles, not owning references or sampler-range allocations. Several tests submit then destroy the state without an explicit completion wait. Sample shutdown destroys the mode's draw state before target-window destruction performs its idle wait.
+
+**Trigger:** Destroy a state while recorded or submitted work still depends on it; reallocate its pinned sampler slots before that work completes. Descriptor-slot reuse can change what earlier work reads even when COM reference counts are otherwise balanced.
+
+**Fix direction:** Establish and enforce the retirement contract. If low-level destruction requires callers to retire GPU work first, document/verify that precondition and fix tests/sample shutdown to wait at the correct lifecycle boundary. If destruction must support in-flight use, retain COM objects and sampler allocations through all relevant recording/submission lifetimes and defer reclamation until safe. Retaining COM references alone does not protect descriptor contents. Do not add per-draw waits or assume command-list recording establishes an ownership guarantee.
+
+**Regression scenario:** Hold submitted rendering behind a bounded GPU gate, destroy or retire the state according to the selected contract, create another state that would reuse its sampler slots, then verify the earlier rendering remains correct. Cover recorded-but-unsubmitted commands and empty/partial initialization separately.
+
+**Resolution (2026-10-15):** Working tree, not committed. The README now explicitly requires submission/discard and GPU retirement before destroying draw states, object caches, or pinned GPU descriptors. Destruction remains immediate and nonblocking; bindings do not acquire ownership. Sample graphics shutdown waits idle before the mode destruction callback, and draw-state test callers retire submitted uses before releasing states. The shared draw-device test owner retires work before destroying its device/state. This fixes caller ordering rather than adding per-frame waits or speculative reference-tracking machinery.
+
+**Regression coverage:** `dx12_draw_state_tests::retired_draw_state_returns_pinned_samplers_for_reuse` submits bindings behind a closed GPU gate, verifies the submission is incomplete and another live state cannot reuse its slots, releases the gate, waits for completion, then destroys/recreates the first state and verifies exact sampler-slot reuse while the other state remains valid. It also checks repeated destruction. All 33 task/app/draw-state tests pass in both Debug/x64 and Release/x64. The test verifies binding/retirement/slot lifecycle, not pixel output or a baseline malformed-lifetime crash. Recorded-but-unsubmitted uses must still be submitted or discarded before destruction; an idle wait alone does not retire an open recording.
+
+### FFC-039: Optional rollback of failed PNG output allocations
+
+**Priority:** P2. **Status:** Deferred. **Evidence:** Source-reviewed. **Origin:** Unclassified.
+
+**Location:** `data\png.c:119-124, 207-226`, `ff_png_decode` and its libpng longjmp cleanup; repository-relative `test\ff.test.unit.c\base\png_tests.cpp:517-534`.
+
+**Observation:** Pixel/index allocations go into the caller's arena before image-data decoding completes. A later libpng error clears the output and destroys libpng/row scratch but does not rewind the output arena. Repeated late failures can consume a long-lived arena until its owner resets or destroys it. The existing repeated-failure case rejects a non-PNG before output allocation.
+
+**Proposal:** Consider an output-arena marker before allocation and rewind on failure, provided decoder callbacks and libpng longjmp rules make the boundary safe and no unrelated live allocations can be discarded. Keep output inert and retain all current libpng/scratch cleanup.
+
+**Regression scenario:** Decode a PNG with a valid header truncated during image data repeatedly into the same reusable arena. If transactional rollback is adopted, verify the pre-call marker is restored, output is empty, and a subsequent valid decode works in both configurations.
+
+**Deferral reason:** This is arena-owned retention, not a lost OS handle or independent allocation leak. The current owner-reclamation contract does not promise failed calls leave the arena unchanged; rollback would be an intentional API improvement.
+
+### FFC-040: Optional rollback of failed borrowed-arena cache initialization
+
+**Priority:** P2. **Status:** Deferred. **Evidence:** Source-reviewed. **Origin:** Unclassified.
+
+**Location:** `resources\resource_cache.c:67-91, 100-128, 185-212`, `cache_init`, `cache_fail`, public initializers, and `ff_resource_cache_destroy`; resource-module addition rollback in `resources\resource_module.c`.
+
+**Observation:** Direct initialization copies the path and potentially other data into supplied storage before later directory/pack checks can fail. Cache cleanup releases owned mappings and its private arena, but cannot individually reclaim borrowed allocations. Module-level additions already mark and rewind on failure; direct initializer calls do not.
+
+**Proposal:** Consider transactional mark/rewind around direct initialization when borrowing an arena, with cleanup before rewind and ownership boundaries that cannot discard unrelated allocations. Preserve shared-arena success behavior and safe repeated destruction after failure.
+
+**Regression scenario:** Repeatedly initialize directly with a borrowed arena using a missing directory and a malformed pack. If rollback is adopted, verify unchanged arena markers, closed mappings/handles, inert cache state, and successful subsequent valid initialization.
+
+**Deferral reason:** README explicitly assigns borrowed-allocation reclamation to the arena owner. This is optional failure-path space reuse, not a confirmed ownership-contract violation or an independently leaked allocation.
+
+### FFC-041: Command wrappers may outlive command caches during device reset
+
+**Priority:** P1. **Status:** Fixed. **Evidence:** Source-reviewed; reset/storage-reuse regression-tested. **Origin:** Unclassified.
+
+**Location:** `dx12\dx12_queue.c:431-475`, cache destruction and queue-arena reset; `dx12\dx12_commands.c:31-42`, command-wrapper destruction.
+
+**Unverified risk:** Device reset destroys caches in use and resets the queue arena, while a caller's `ff_dx12_commands` wrapper can still contain a raw cache pointer. Later destroying or using that wrapper could dereference released cache storage or a newly allocated cache at the same address.
+
+**Fix direction:** First establish whether command wrappers may be retained or destroyed after reset. If supported, invalidate/detach them safely or use an owner/generation lifetime scheme that rejects stale wrappers before dereferencing cache storage. If prohibited, make the lifecycle precondition explicit and ensure callers discard wrappers before reset through a safe API. Do not treat a pointer-value check alone as protection against storage reuse.
+
+**Regression scenario:** Keep an acquired wrapper through a forced reset, acquire replacement commands to encourage cache-storage reuse, then exercise the old wrapper only as permitted by the selected contract. Verify it cannot return or mutate the replacement cache. Include cleanup after failed reset and repeated destroy.
+
+**Resolution:** Working tree, not committed. Queues receive unique generations on initialization and before cache teardown/reset. Command wrappers snapshot their queue generation; validation rejects a mismatch before dereferencing cache storage. Destroying stale wrappers is harmless while the queue object itself remains alive. The README explicitly preserves the borrowed queue-storage lifetime requirement; this is not a shared-ownership handle and cannot be used after queue storage disappears. Batched submission also checks queue identity.
+
+**Regression coverage:** `dx12_reset_tests::commands_retained_across_reset_cannot_touch_reused_cache` retains a wrapper across forced reset, verifies the replacement cache reuses the exact old address, then destroys the stale wrapper twice and checks the new wrapper/allocator remain valid. Queue tests additionally destroy wrappers after custom-queue destruction. The full Debug/x64 and Release/x64 suites pass. No baseline runtime crash or failed-device-reset reproduction is claimed.
+
+### Audit notes and non-findings
+
+- The earlier resource-tracker destroy change removed an unnecessary reset/rebuild immediately before arena destruction; it was not itself a confirmed COM leak. Forgotten-resource references are released during reset and destroy.
+- Temporary upload ranges and ring descriptors without individual frees are not allocation leaks: retirement is fence-based. An outstanding diagnostic count alone does not establish retained GPU storage.
+- File/mapping handles, stream cleanup, zlib state, signals/connections, resource-owned caches, and reviewed app teardown paths appeared paired. `SHGetKnownFolderPath` output is released with `CoTaskMemFree`. Static review and passing tests do not prove absence of all lifetime bugs.
+- Preserve owned versus borrowed COM distinctions: descriptor buffers and residency nodes borrow their parent's objects; cache-returned roots/PSOs are borrowed by callers. Do not add balancing Releases to borrowers or duplicate AddRefs merely because a pointer is stored in a struct.
+- Ordinary CPU allocation failure remains outside supported recovery. Keep validation for arithmetic, bounded reservations, GPU allocation/descriptor exhaustion, and OS operations.
 
 ## Design constraints to preserve while fixing
 

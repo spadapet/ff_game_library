@@ -18,6 +18,24 @@ void ff_dx12_fence_values_clear(ff_dx12_fence_values* values)
     values->count = 0;
 }
 
+void internal_ff_dx12_fence_values_remove(ff_dx12_fence_values* values, ff_dx12_fence* fence)
+{
+    FF_CHECK_RET(values && fence);
+
+    ff_dx12_fence_value* data = ff_dx12_fence_values_data(values);
+    size_t kept = 0;
+
+    for (size_t i = 0; i < values->count; i++)
+    {
+        if (data[i].fence != fence)
+        {
+            data[kept++] = data[i];
+        }
+    }
+
+    values->count = kept;
+}
+
 ff_dx12_fence_value* ff_dx12_fence_values_data(ff_dx12_fence_values* values)
 {
     FF_ASSERT_RET_VAL(values, NULL);
@@ -113,7 +131,7 @@ void ff_dx12_fence_values_add(ff_dx12_fence_values* values, ff_dx12_fence_value 
 
     for (size_t i = 0; i < values->count; i++)
     {
-        if (data[i].fence == value.fence)
+        if (data[i].fence == value.fence && data[i].generation == value.generation)
         {
             if (data[i].value < value.value)
             {

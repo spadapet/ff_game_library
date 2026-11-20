@@ -82,9 +82,47 @@ typedef struct ff_dx12_keep_alive_node
 
 static ff_arena s_keep_alive_arena;
 static bool s_keep_alive_arena_valid;
+static ff_arena s_command_fence_arena;
+static bool s_command_fence_arena_valid;
+static ff_dx12_fence* s_command_fences_free;
+static size_t s_command_fence_count;
 static ff_dx12_keep_alive_node* s_keep_alive_head;
 static ff_dx12_keep_alive_node* s_keep_alive_tail;
 static ff_dx12_keep_alive_node* s_keep_alive_free;
+
+ff_dx12_fence* internal_ff_dx12_command_fence_alloc(void)
+{
+    if (s_command_fences_free)
+    {
+        ff_dx12_fence* fence = s_command_fences_free;
+        s_command_fences_free = fence->pool_next;
+        fence->pool_next = NULL;
+        return fence;
+    }
+
+    if (!s_command_fence_arena_valid)
+    {
+        ff_arena_init_heap_global(&s_command_fence_arena, 4096);
+        s_command_fence_arena_valid = true;
+    }
+
+    s_command_fence_count++;
+    return ff_arena_alloc_type(&s_command_fence_arena, ff_dx12_fence, 1);
+}
+
+void internal_ff_dx12_command_fence_free(ff_dx12_fence* fence)
+{
+    FF_CHECK_RET(fence);
+
+    ff_dx12_fence_destroy(fence);
+    fence->pool_next = s_command_fences_free;
+    s_command_fences_free = fence;
+}
+
+size_t internal_ff_dx12_command_fence_count(void)
+{
+    return s_command_fence_count;
+}
 
 // Shared allocators, created on first use. Each has an explicit valid flag because a zeroed
 // allocator is indistinguishable from an initialized one that hasn't allocated anything yet.
@@ -741,6 +779,57 @@ void internal_ff_dx12_forget_resource(ff_dx12_resource* resource)
     }
 }
 
+void internal_ff_dx12_forget_fence(ff_dx12_fence* fence)
+{
+    FF_CHECK_RET(fence);
+
+    for (ff_dx12_device_child* child = internal_ff_dx12_device_child_first(ff_dx12_device_child_type_resource);
+        child; child = internal_ff_dx12_device_child_next(child))
+    {
+        ff_dx12_resource* resource = (ff_dx12_resource*)child->owner;
+        internal_ff_dx12_fence_values_remove(&resource->global_reads, fence);
+        if (resource->global_write.fence == fence)
+        {
+            resource->global_write = (ff_dx12_fence_value){ 0 };
+        }
+    }
+
+    for (ff_dx12_device_child* child = internal_ff_dx12_device_child_first(ff_dx12_device_child_type_queue);
+        child; child = internal_ff_dx12_device_child_next(child))
+    {
+        internal_ff_dx12_queue_forget_fence((ff_dx12_queue*)child->owner, fence);
+    }
+
+    for (ff_dx12_device_child* child = internal_ff_dx12_device_child_first(ff_dx12_device_child_type_mem_allocator);
+        child; child = internal_ff_dx12_device_child_next(child))
+    {
+        internal_ff_dx12_mem_allocator_forget_fence((ff_dx12_mem_allocator*)child->owner, fence);
+    }
+
+    for (ff_dx12_device_child* child = internal_ff_dx12_device_child_first(ff_dx12_device_child_type_cpu_descriptor_allocator);
+        child; child = internal_ff_dx12_device_child_next(child))
+    {
+        internal_ff_dx12_descriptor_allocator_forget_fence(
+            (ff_dx12_cpu_descriptor_allocator*)child->owner, NULL, fence);
+    }
+
+    for (ff_dx12_device_child* child = internal_ff_dx12_device_child_first(ff_dx12_device_child_type_gpu_descriptor_allocator);
+        child; child = internal_ff_dx12_device_child_next(child))
+    {
+        internal_ff_dx12_descriptor_allocator_forget_fence(
+            NULL, (ff_dx12_gpu_descriptor_allocator*)child->owner, fence);
+    }
+
+    internal_ff_dx12_residency_forget_fence(fence);
+
+    for (ff_dx12_keep_alive_node* node = s_keep_alive_head; node; node = node->next)
+    {
+        internal_ff_dx12_fence_values_remove(&node->fence_values, fence);
+    }
+
+    internal_ff_dx12_flush_keep_alive();
+}
+
 void ff_dx12_wait_for_idle(void)
 {
     FF_DX12_ASSERT_OWNER();
@@ -994,6 +1083,14 @@ static void destroy_d3d(bool for_reset)
     }
 
     ff_dx12_residency_destroy();
+
+    if (!for_reset && s_command_fence_arena_valid)
+    {
+        ff_arena_destroy(&s_command_fence_arena);
+        s_command_fence_arena_valid = false;
+        s_command_fences_free = NULL;
+        s_command_fence_count = 0;
+    }
 
     if (s_video_memory_change_event)
     {

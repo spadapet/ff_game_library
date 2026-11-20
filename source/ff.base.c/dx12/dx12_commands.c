@@ -38,18 +38,19 @@ void ff_dx12_commands_destroy(ff_dx12_commands* commands)
 
 bool ff_dx12_commands_valid(const ff_dx12_commands* commands)
 {
-    return commands && commands->cache && commands->cache->allocator;
+    return commands && commands->queue && commands->cache &&
+        commands->generation == commands->queue->generation && commands->cache->allocator;
 }
 
 ff_dx12_queue* ff_dx12_commands_queue(ff_dx12_commands* commands)
 {
-    return commands ? commands->queue : NULL;
+    return ff_dx12_commands_valid(commands) ? commands->queue : NULL;
 }
 
 ff_dx12_fence_value ff_dx12_commands_next_fence_value(ff_dx12_commands* commands)
 {
-    FF_ASSERT_RET_VAL(commands && commands->cache, ((ff_dx12_fence_value) { 0 }));
-    return ff_dx12_fence_next_value(&commands->cache->fence);
+    FF_ASSERT_RET_VAL(ff_dx12_commands_valid(commands), ((ff_dx12_fence_value) { 0 }));
+    return ff_dx12_fence_next_value(commands->cache->fence);
 }
 
 ID3D12GraphicsCommandList1* ff_dx12_commands_list(ff_dx12_commands* commands)
@@ -133,8 +134,8 @@ void internal_ff_dx12_commands_close_lists(ff_dx12_commands* commands, ff_dx12_c
 {
     FF_CHECK_RET(ff_dx12_commands_valid(commands) && wait_before_execute);
 
-    ff_dx12_fence_values_add_all(wait_before_execute, &commands->wait_before_execute);
-    ff_dx12_fence_values_init(&commands->wait_before_execute, &commands->cache->resource_tracker.arena);
+    ff_dx12_fence_values_add_all(wait_before_execute, &commands->cache->wait_before_execute);
+    ff_dx12_fence_values_init(&commands->cache->wait_before_execute, &commands->cache->resource_tracker.arena);
 
     ID3D12GraphicsCommandList1_Close(commands_list_flush(commands));
 
@@ -150,7 +151,7 @@ ff_dx12_command_cache* internal_ff_dx12_commands_take_cache(ff_dx12_commands* co
     FF_ASSERT_RET_VAL(commands && commands->cache, NULL);
 
     ff_dx12_resource_tracker_reset(&commands->cache->resource_tracker);
-    ff_dx12_fence_values_init(&commands->wait_before_execute, &commands->cache->resource_tracker.arena);
+    ff_dx12_fence_values_init(&commands->cache->wait_before_execute, &commands->cache->resource_tracker.arena);
 
     ff_dx12_command_cache* cache = commands->cache;
     cache->needs_reset = true;
@@ -193,7 +194,7 @@ void ff_dx12_commands_resource_state(ff_dx12_commands* commands, ff_dx12_resourc
     FF_CHECK_RET(ff_dx12_commands_valid(commands) && resource);
 
     ff_dx12_commands_keep_resident(commands, ff_dx12_resource_residency_data(resource));
-    ff_dx12_resource_prepare_state(resource, &commands->wait_before_execute, ff_dx12_commands_next_fence_value(commands),
+    ff_dx12_resource_prepare_state(resource, &commands->cache->wait_before_execute, ff_dx12_commands_next_fence_value(commands),
         &commands->cache->resource_tracker, state, array_start, array_size, mip_start, mip_size);
 }
 

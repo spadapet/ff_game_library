@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "base/arena.h"
 #include "base/assert.h"
+#include "base/log.h"
 #include "windows/dispatch.h"
 #include "windows/task.h"
 
@@ -115,6 +116,15 @@ void ff_task_init(void)
 
     InitializeThreadpoolEnvironment(&s_pool_env);
     s_pool_cleanup = CreateThreadpoolCleanupGroup();
+    if (!s_pool_cleanup)
+    {
+        const DWORD error = GetLastError();
+        DestroyThreadpoolEnvironment(&s_pool_env);
+        ff_arena_destroy(&s_arena);
+        ff_log_write(ff_log_type_normal, FF_SVL("Failed to create task cleanup group (error %lu); tasks will run inline"), error);
+        return;
+    }
+
     SetThreadpoolCallbackCleanupGroup(&s_pool_env, s_pool_cleanup, NULL);
     s_valid = true;
 }

@@ -94,6 +94,16 @@ void ff_dx12_residency_data_init(ff_dx12_residency_data* data, ff_arena* arena, 
     list_add_front(data);
 }
 
+void internal_ff_dx12_residency_forget_fence(ff_dx12_fence* fence)
+{
+    FF_CHECK_RET(fence);
+
+    for (ff_dx12_residency_data* data = s_pageable_front; data; data = data->next)
+    {
+        internal_ff_dx12_fence_values_remove(&data->keep_resident, fence);
+    }
+}
+
 void ff_dx12_residency_data_destroy(ff_dx12_residency_data* data)
 {
     FF_CHECK_RET(data && data->pageable);

@@ -156,6 +156,7 @@ static void destroy_graphics(ff_test_app* app)
     FF_CHECK_RET(app->graphics_valid);
 
     app->graphics_valid = false;
+    ff_dx12_wait_for_idle();
 
     if (app->mode->destroy)
     {

@@ -12,7 +12,7 @@ typedef struct ff_dx12_commands
     ff_dx12_queue* queue;
     ff_dx12_command_cache* cache;
     D3D12_COMMAND_LIST_TYPE type;
-    ff_dx12_fence_values wait_before_execute;
+    uint64_t generation;
     ID3D12PipelineState* pipeline_state;
     ID3D12RootSignature* root_signature;
 } ff_dx12_commands;

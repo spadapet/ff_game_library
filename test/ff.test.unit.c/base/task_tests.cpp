@@ -1,4 +1,7 @@
 #include "pch.h"
+#include <cstring>
+
+extern "C" decltype(&::CreateThreadpoolCleanupGroup) __imp_CreateThreadpoolCleanupGroup;
 
 // Tests for ff_task: a thin wrapper over the Win32 thread pool.
 // Coverage:
@@ -11,6 +14,65 @@ namespace ff::test::base
 {
     static volatile long task_count;
     static volatile long task_nested;
+
+    struct scoped_cleanup_group_failure
+    {
+        scoped_cleanup_group_failure()
+        {
+            this->previous_sink = ff_log_set_sink({ &capture_log, this });
+            this->normal_enabled = ff_log_get_type_enabled(ff_log_type_normal);
+            ff_log_set_type_enabled(ff_log_type_normal, true);
+            this->replace(&fail_create);
+        }
+
+        ~scoped_cleanup_group_failure()
+        {
+            this->replace(this->original);
+            ff_task_destroy(nullptr);
+            ff_log_set_type_enabled(ff_log_type_normal, this->normal_enabled);
+            ff_log_set_sink(this->previous_sink);
+        }
+
+        void replace(decltype(&::CreateThreadpoolCleanupGroup) value)
+        {
+            DWORD protection = 0;
+            if (!::VirtualProtect(&__imp_CreateThreadpoolCleanupGroup,
+                sizeof(__imp_CreateThreadpoolCleanupGroup), PAGE_READWRITE, &protection))
+            {
+                ::RaiseFailFastException(nullptr, nullptr, 0);
+            }
+
+            __imp_CreateThreadpoolCleanupGroup = value;
+            DWORD unused = 0;
+            if (!::VirtualProtect(&__imp_CreateThreadpoolCleanupGroup,
+                sizeof(__imp_CreateThreadpoolCleanupGroup), protection, &unused))
+            {
+                ::RaiseFailFastException(nullptr, nullptr, 0);
+            }
+        }
+
+        static PTP_CLEANUP_GROUP WINAPI fail_create()
+        {
+            ::SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+            return nullptr;
+        }
+
+        static void capture_log(ff_log_type type, ff_string_view text, void* cookie)
+        {
+            auto self = (scoped_cleanup_group_failure*)cookie;
+            const char expected[] = "[ff/app] Failed to create task cleanup group (error 8); tasks will run inline\r\n";
+            if (type == ff_log_type_normal && text.count == sizeof(expected) - 1 &&
+                !std::memcmp(text.data, expected, sizeof(expected) - 1))
+            {
+                self->failure_logs++;
+            }
+        }
+
+        decltype(&::CreateThreadpoolCleanupGroup) original = __imp_CreateThreadpoolCleanupGroup;
+        ff_log_sink_data previous_sink{};
+        bool normal_enabled = false;
+        size_t failure_logs = 0;
+    };
 
     static void bump_task(void* /*cookie*/)
     {
@@ -41,6 +103,42 @@ namespace ff::test::base
             ff_task_destroy(nullptr);
 
             ff_task_destroy(nullptr); // idempotent
+        }
+
+        TEST_METHOD(cleanup_group_failure_runs_inline_and_allows_reinitialization)
+        {
+            {
+                scoped_cleanup_group_failure failure;
+                for (size_t attempt = 0; attempt < 3; attempt++)
+                {
+                    ff_task_init();
+                    struct callback_state
+                    {
+                        DWORD thread;
+                        size_t calls;
+                    } callback{};
+                    ff_task_add([](void* cookie)
+                    {
+                        auto state = (callback_state*)cookie;
+                        state->thread = ::GetCurrentThreadId();
+                        state->calls++;
+                    }, &callback);
+                    ff_task_flush();
+                    Assert::AreEqual(::GetCurrentThreadId(), callback.thread);
+                    Assert::AreEqual<size_t>(1, callback.calls);
+                    ff_task_destroy(nullptr);
+                    ff_task_destroy(nullptr);
+                }
+
+                Assert::AreEqual<size_t>(3, failure.failure_logs);
+            }
+
+            ff_task_init();
+            task_count = 0;
+            ff_task_add(bump_task, nullptr);
+            ff_task_flush();
+            Assert::AreEqual(1l, (long)task_count);
+            ff_task_destroy(nullptr);
         }
 
         TEST_METHOD(flush_waits_for_tasks)

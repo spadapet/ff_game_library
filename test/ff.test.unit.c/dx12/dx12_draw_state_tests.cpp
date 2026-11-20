@@ -219,6 +219,7 @@ namespace ff::test::dx12
             Assert::AreEqual<size_t>(0, internal_ff_dx12_draw_state_pipeline_count(&state));
 
             ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
             ff_dx12_draw_state_destroy(&state);
         }
 
@@ -249,6 +250,7 @@ namespace ff::test::dx12
             Assert::IsTrue(first == commands.pipeline_state);
 
             ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
             ff_dx12_draw_state_destroy(&state);
         }
 
@@ -288,6 +290,7 @@ namespace ff::test::dx12
             Assert::IsTrue(commands.pipeline_state != a);
 
             ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
             ff_dx12_draw_state_destroy(&state);
         }
 
@@ -333,6 +336,7 @@ namespace ff::test::dx12
             Assert::AreEqual(expected, internal_ff_dx12_draw_state_pipeline_count(&state));
 
             ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
             ff_dx12_draw_state_destroy(&state);
         }
 
@@ -379,6 +383,7 @@ namespace ff::test::dx12
             Assert::IsTrue(color_state != palette_state);
 
             ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
             ff_dx12_draw_state_destroy(&state);
         }
 
@@ -396,6 +401,7 @@ namespace ff::test::dx12
             Assert::IsTrue(commands.root_signature == ff_dx12_draw_state_root_signature(&state));
 
             ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
             ff_dx12_draw_state_destroy(&state);
         }
 
@@ -448,6 +454,7 @@ namespace ff::test::dx12
                 ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
             }
 
+            ff_dx12_wait_for_idle();
             ff_dx12_draw_state_destroy(&state);
         }
 
@@ -476,6 +483,61 @@ namespace ff::test::dx12
             ff_dx12_draw_state_destroy(&state);
         }
 
+        TEST_METHOD(retired_draw_state_returns_pinned_samplers_for_reuse)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+
+            ff_dx12_draw_state first{};
+            Assert::IsTrue(ff_dx12_draw_state_init(&first));
+            const size_t sampler_start = first.samplers_gpu.start;
+
+            ff_dx12_commands commands{};
+            Assert::IsTrue(ff_dx12_queue_new_commands(ff_dx12_direct_queue(), &commands));
+            Assert::IsTrue(ff_dx12_draw_state_bind(&first, &commands));
+            Assert::IsTrue(ff_dx12_draw_state_apply(&first, &commands,
+                ff_dx12_draw_bucket_sprites, ff_dx12_draw_state_blend_opaque));
+            ff_dx12_fence_value submitted = ff_dx12_commands_next_fence_value(&commands);
+
+            struct scoped_gate
+            {
+                ~scoped_gate()
+                {
+                    if (this->fence)
+                    {
+                        this->fence->Signal(1);
+                        ff_dx12_wait_for_idle();
+                        this->fence->Release();
+                    }
+                }
+
+                ID3D12Fence* fence = nullptr;
+            } gate;
+            Assert::IsTrue(SUCCEEDED(ff_dx12_device()->CreateFence(0,
+                D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&gate.fence))));
+            Assert::IsTrue(SUCCEEDED(ff_dx12_queue_command_queue(ff_dx12_direct_queue())->Wait(gate.fence, 1)));
+            ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            Assert::IsFalse(ff_dx12_fence_value_complete(submitted));
+
+            ff_dx12_draw_state other{};
+            Assert::IsTrue(ff_dx12_draw_state_init(&other));
+            Assert::IsTrue(sampler_start != other.samplers_gpu.start);
+            Assert::IsFalse(ff_dx12_fence_value_complete(submitted));
+
+            Assert::IsTrue(SUCCEEDED(gate.fence->Signal(1)));
+            ff_dx12_wait_for_idle();
+            Assert::IsTrue(ff_dx12_fence_value_complete(submitted));
+            ff_dx12_draw_state_destroy(&first);
+            Assert::IsFalse(ff_dx12_draw_state_valid(&first));
+
+            ff_dx12_draw_state replacement{};
+            Assert::IsTrue(ff_dx12_draw_state_init(&replacement));
+            Assert::AreEqual(sampler_start, replacement.samplers_gpu.start);
+            Assert::IsTrue(ff_dx12_draw_state_valid(&other));
+            ff_dx12_draw_state_destroy(&replacement);
+            ff_dx12_draw_state_destroy(&replacement);
+            ff_dx12_draw_state_destroy(&other);
+        }
+
         TEST_METHOD(two_draw_states_are_independent)
         {
             Assert::IsTrue(ff_dx12_init(nullptr));
@@ -501,6 +563,7 @@ namespace ff::test::dx12
             Assert::AreEqual<size_t>(0, internal_ff_dx12_draw_state_pipeline_count(&b));
 
             ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
 
             // Destroying one must not disturb the other, which is the whole point of the cache
             // being owned per state rather than shared globally.

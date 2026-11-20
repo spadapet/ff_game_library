@@ -23,9 +23,8 @@ typedef struct ff_dx12_residency_set
     size_t count;
 } ff_dx12_residency_set;
 
-// The per-command-list state that outlives an ff_dx12_commands and gets recycled by the queue.
-// Nodes are arena-allocated and never freed individually, so their addresses are stable and an
-// ff_dx12_commands can point at one.
+// The per-command-list state recycled by the queue. Queue resets rewind the arena, so command
+// wrappers check their generation before dereferencing a cache that may have been reused.
 typedef struct ff_dx12_command_cache
 {
     struct ff_dx12_command_cache* next;
@@ -37,7 +36,8 @@ typedef struct ff_dx12_command_cache
 
     ff_dx12_residency_set residency_set;
     ff_dx12_resource_tracker resource_tracker;
-    ff_dx12_fence fence;
+    ff_dx12_fence_values wait_before_execute;
+    ff_dx12_fence* fence;
 
     // Set while the cache is sitting in the queue's recycle list with its lists already closed.
     // A cache can only be handed back out after its lists have been reset.
@@ -81,6 +81,7 @@ typedef struct ff_dx12_queue
 
     int list_counter;
     int allocator_counter;
+    uint64_t generation;
 } ff_dx12_queue;
 
 bool ff_dx12_queue_init(ff_dx12_queue* queue, ff_string_view name, D3D12_COMMAND_LIST_TYPE type);

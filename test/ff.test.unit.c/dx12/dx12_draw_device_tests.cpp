@@ -64,6 +64,7 @@ namespace ff::test::dx12
 
             ~scoped_device()
             {
+                ff_dx12_wait_for_idle();
                 ff_dx12_draw_device_destroy(&this->device);
                 ff_dx12_draw_state_destroy(&this->state);
             }

@@ -30,6 +30,7 @@ static ff_dx12_mem_ring_range* ring_back(ff_dx12_mem_buffer* buffer)
 static void ring_pop_front(ff_dx12_mem_buffer* buffer)
 {
     FF_ASSERT_RET(buffer->u.ring.ranges_count);
+    ring_front(buffer)->fence_value = (ff_dx12_fence_value){ 0 };
     buffer->u.ring.ranges_head = (buffer->u.ring.ranges_head + 1) % buffer->u.ring.ranges_capacity;
     buffer->u.ring.ranges_count--;
 }
@@ -78,7 +79,6 @@ static void ring_retire_completed(ff_dx12_mem_buffer* buffer)
     while (buffer->u.ring.ranges_count)
     {
         ff_dx12_mem_ring_range* range = ring_front(buffer);
-        FF_ASSERT(range->fence_value.fence);
         if (!ff_dx12_fence_value_complete(range->fence_value))
         {
             break;
@@ -284,6 +284,36 @@ void ff_dx12_mem_buffer_free_range(ff_dx12_mem_buffer* buffer, const ff_dx12_mem
     {
         // Single-threaded v1: the old code took ranges_mutex here.
         free_list_free_range(buffer, range);
+    }
+}
+
+static void mem_buffer_forget_fence(ff_dx12_mem_buffer* buffer, ff_dx12_fence* fence)
+{
+    if (buffer->type == ff_dx12_mem_buffer_type_ring)
+    {
+        for (size_t i = 0; i < buffer->u.ring.ranges_count; i++)
+        {
+            size_t index = (buffer->u.ring.ranges_head + i) % buffer->u.ring.ranges_capacity;
+            if (buffer->u.ring.ranges_a[index].fence_value.fence == fence)
+            {
+                buffer->u.ring.ranges_a[index].fence_value = (ff_dx12_fence_value){ 0 };
+            }
+        }
+    }
+}
+
+void internal_ff_dx12_mem_allocator_forget_fence(ff_dx12_mem_allocator* allocator, ff_dx12_fence* fence)
+{
+    FF_CHECK_RET(allocator && fence);
+
+    for (ff_dx12_mem_buffer* buffer = allocator->buffers; buffer; buffer = buffer->next)
+    {
+        mem_buffer_forget_fence(buffer, fence);
+    }
+
+    for (ff_dx12_mem_buffer* buffer = allocator->buffers_free; buffer; buffer = buffer->next)
+    {
+        mem_buffer_forget_fence(buffer, fence);
     }
 }
 

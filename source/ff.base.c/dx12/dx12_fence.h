@@ -4,8 +4,10 @@
 
 typedef struct ff_dx12_fence
 {
+    struct ff_dx12_fence* pool_next;
     ID3D12Fence* fence;
     wchar_t name[64];
+    uint64_t generation;
     uint64_t completed_value;
     uint64_t next_value;
 
@@ -19,16 +21,14 @@ typedef struct ff_dx12_fence
     ID3D12CommandQueue* owner_queue;
 } ff_dx12_fence;
 
-// A fence_value stores a raw pointer to the fence that produced it, not a ref-counted wrapper.
-// This is safe for all v1 uses because fences are owned by long-lived objects (heaps, queues,
-// allocators) that outlive any fence_value referencing them. If a use case ever needs a
-// fence_value to outlive its fence, this will need the shared-ownership wrapper back.
 typedef struct ff_dx12_fence_value
 {
     ff_dx12_fence* fence;
     uint64_t value;
+    uint64_t generation;
 } ff_dx12_fence_value;
 
+// Fence helpers tag returned values; generation zero preserves manually initialized values.
 // initial_value is the value the fence is created *already at*, so it counts as complete. A value
 // of 0 is treated as 1. Waiting on initial_value or below is satisfied immediately.
 bool ff_dx12_fence_init(ff_dx12_fence* fence, ff_string_view name, uint64_t initial_value);
