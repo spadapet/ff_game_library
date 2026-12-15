@@ -20,10 +20,12 @@
     <ClCompile Include="base\hash.c" />
     <ClCompile Include="base\log.c" />
     <ClCompile Include="base\math.c" />
+    <ClCompile Include="base\timer.c" />
     <ClCompile Include="dx12\dx12_color.c" />
     <ClCompile Include="dx12\dx12_format.c" />
     <ClCompile Include="dx12\dx12_gpu_event.c" />
     <ClCompile Include="dx12\dx12_matrix.c" />
+    <ClCompile Include="dx12\dx12_target_size.c" />
     <ClCompile Include="dx12\dx12_shader.c" />
     <ClCompile Include="base\signal.c" />
     <ClCompile Include="base\span.c" />
@@ -87,10 +89,12 @@
     <ClInclude Include="base\math.h" />
     <ClInclude Include="base\point.h" />
     <ClInclude Include="base\rect.h" />
+    <ClInclude Include="base\timer.h" />
     <ClInclude Include="dx12\dx12_color.h" />
     <ClInclude Include="dx12\dx12_format.h" />
     <ClInclude Include="dx12\dx12_gpu_event.h" />
     <ClInclude Include="dx12\dx12_matrix.h" />
+    <ClInclude Include="dx12\dx12_target_size.h" />
     <ClInclude Include="dx12\dx12_shader.h" />
     <ClInclude Include="base\signal.h" />
     <ClInclude Include="base\span.h" />

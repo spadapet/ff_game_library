@@ -4,35 +4,6 @@
 
 static_assert(sizeof(ff_matrix) == 64, "ff_matrix size changed");
 
-static const ff_matrix s_rotate_matrices[ff_dx12_rotation_count][2] =
-{
-    {
-        { .m = { 2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1 } },
-        { .m = { 2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1 } },
-    },
-    {
-        { .m = { 0, 2, 0, 0, 2, 0, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1 } },
-        { .m = { 2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1 } },
-    },
-    {
-        { .m = { -2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, 1, -1, 0, 1 } },
-        { .m = { 2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1 } },
-    },
-    {
-        { .m = { 0, -2, 0, 0, -2, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0, 1 } },
-        { .m = { 2, 0, 0, 0, 0, -2, 0, 0, 0, 0, 1, 0, -1, 1, 0, 1 } },
-    },
-};
-
-ff_dx12_target_size ff_dx12_target_size_make(size_t width, size_t height)
-{
-    ff_dx12_target_size size = { 0 };
-    size.pixel_size = ff_point_size_make(width, height);
-    size.rotation = ff_dx12_rotation_none;
-    size.dpi_scale = 1.0;
-    return size;
-}
-
 ff_matrix ff_matrix_identity(void)
 {
     ff_matrix matrix = { 0 };
@@ -114,22 +85,4 @@ ff_point_float ff_matrix_transform_point(const ff_matrix* matrix, ff_point_float
     float x = point.x * matrix->m[0] + point.y * matrix->m[4] + matrix->m[12];
     float y = point.x * matrix->m[1] + point.y * matrix->m[5] + matrix->m[13];
     return ff_point_float_make(x, y);
-}
-
-bool ff_dx12_view_matrix(ff_dx12_target_size target_size, ff_rect_float view_rect, ff_rect_float world_rect, bool ignore_rotation, ff_matrix* matrix)
-{
-    FF_ASSERT_RET_VAL(matrix, false);
-    *matrix = ff_matrix_identity();
-
-    FF_ASSERT_RET_VAL(target_size.rotation >= 0 && target_size.rotation < ff_dx12_rotation_count, false);
-    FF_CHECK_RET_VAL(ff_rect_float_area(world_rect) != 0.0f, false);
-    FF_CHECK_RET_VAL(ff_rect_float_area(view_rect) > 0.0f, false);
-
-    ff_matrix translate = ff_matrix_translation(-world_rect.left, -world_rect.top, 0.0f);
-    ff_matrix scale = ff_matrix_scaling(1.0f / ff_rect_float_width(world_rect), 1.0f / ff_rect_float_height(world_rect), 1.0f);
-    const ff_matrix* rotate = &s_rotate_matrices[target_size.rotation][ignore_rotation ? 1 : 0];
-
-    const ff_matrix translated_scale = ff_matrix_multiply(&translate, &scale);
-    *matrix = ff_matrix_multiply(&translated_scale, rotate);
-    return true;
 }

@@ -1,5 +1,10 @@
 #include "pch.h"
 
+extern "C"
+{
+#include "../../../source/ff.base.c/dx12/dx12_internal.h"
+}
+
 namespace ff::test::dx12
 {
     // Swap chain tests. Each one drives a real hidden window, since DXGI needs a genuine HWND and
@@ -62,6 +67,152 @@ namespace ff::test::dx12
 
             Assert::IsNotNull(ff_dx12_target_window_resource(&target));
             Assert::IsTrue(ff_dx12_target_window_view(&target).ptr != 0);
+
+            const ff_dx12_target_size size = ff_dx12_target_window_size(&target);
+            const double dpi_scale = (double)::GetDpiForWindow(this->hwnd) / USER_DEFAULT_SCREEN_DPI;
+            Assert::AreEqual(dpi_scale > 1.0 ? dpi_scale : 1.0, size.dpi_scale, 0.0001);
+
+            const ff_point_size physical = ff_dx12_target_size_physical_pixel_size(size);
+            DXGI_SWAP_CHAIN_DESC1 desc{};
+            Assert::AreEqual(S_OK, target.swap_chain->GetDesc1(&desc));
+            Assert::AreEqual((UINT)physical.x, desc.Width);
+            Assert::AreEqual((UINT)physical.y, desc.Height);
+
+            DXGI_MODE_ROTATION rotation{};
+            Assert::AreEqual(S_OK, target.swap_chain->GetRotation(&rotation));
+            const DXGI_MODE_ROTATION expected_rotation =
+                size.rotation == ff_dx12_rotation_90 ? DXGI_MODE_ROTATION_ROTATE270 :
+                size.rotation == ff_dx12_rotation_180 ? DXGI_MODE_ROTATION_ROTATE180 :
+                size.rotation == ff_dx12_rotation_270 ? DXGI_MODE_ROTATION_ROTATE90 :
+                DXGI_MODE_ROTATION_IDENTITY;
+            Assert::AreEqual((int)expected_rotation, (int)rotation);
+
+            ff_dx12_target_window_destroy(&target);
+        }
+
+        TEST_METHOD(display_rotation_mappings_cover_every_orientation)
+        {
+            const DWORD orientations[] = { DMDO_DEFAULT, DMDO_90, DMDO_180, DMDO_270 };
+            const DXGI_MODE_ROTATION rotations[] =
+            {
+                DXGI_MODE_ROTATION_IDENTITY,
+                DXGI_MODE_ROTATION_ROTATE270,
+                DXGI_MODE_ROTATION_ROTATE180,
+                DXGI_MODE_ROTATION_ROTATE90,
+            };
+
+            for (int i = 0; i < ff_dx12_rotation_count; i++)
+            {
+                ff_dx12_rotation rotation = ff_dx12_rotation_count;
+                Assert::IsTrue(internal_ff_dx12_rotation_from_display_orientation(orientations[i], &rotation));
+                Assert::AreEqual(i, (int)rotation);
+                Assert::AreEqual((int)rotations[i], (int)internal_ff_dx12_rotation_to_dxgi(rotation));
+            }
+
+            ff_dx12_rotation invalid = ff_dx12_rotation_none;
+            Assert::IsFalse(internal_ff_dx12_rotation_from_display_orientation(DMDO_270 + 1, &invalid));
+        }
+
+        // DPI and orientation are re-read during display changes, so a failed query must keep the
+        // current values instead of resetting them and rebuilding the swap chain.
+        TEST_METHOD(set_size_keeps_rotation_and_dpi_when_queries_fail)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+
+            ff_dx12_target_window target{};
+            Assert::IsTrue(ff_dx12_target_window_init(&target, create_window()));
+
+            target.dpi_scale = 3.0;
+            target.pacing.last_tick = 1;
+            const ff_dx12_rotation rotation = target.rotation;
+
+            destroy_window();
+            Assert::AreEqual(0u, ::GetDpiForWindow(target.hwnd));
+
+            Assert::IsTrue(ff_dx12_target_window_set_size(&target, target.width, target.height));
+            Assert::AreEqual(3.0, target.dpi_scale);
+            Assert::AreEqual((int)rotation, (int)target.rotation);
+            Assert::AreEqual<int64_t>(1, target.pacing.last_tick);
+
+            ff_dx12_target_window_destroy(&target);
+        }
+
+        // DPI scales drawing but never a buffer, so a DPI change alone must update the value without
+        // rebuilding the swap chain.
+        TEST_METHOD(dpi_change_does_not_rebuild_swap_chain)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+
+            ff_dx12_target_window target{};
+            Assert::IsTrue(ff_dx12_target_window_init(&target, create_window()));
+            Assert::IsTrue(ff_dx12_target_window_set_size(&target, 200, 100));
+
+            const double dpi_scale = target.dpi_scale;
+            target.dpi_scale = dpi_scale + 1.0;
+            target.pacing.last_tick = 1;
+
+            Assert::IsTrue(ff_dx12_target_window_set_size(&target, 200, 100));
+            Assert::AreEqual(dpi_scale, target.dpi_scale);
+            Assert::AreEqual<int64_t>(1, target.pacing.last_tick);
+
+            ff_dx12_target_window_destroy(&target);
+        }
+
+        // Each of these messages can mean a new size, rotation, or DPI. Handling one must not touch
+        // the swap chain, since it may run on the window's thread; the check happens when the
+        // render thread prepares the next frame.
+        TEST_METHOD(handle_message_defers_check_to_prepare_render)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+
+            ff_dx12_target_window target{};
+            Assert::IsTrue(ff_dx12_target_window_init(&target, create_window()));
+
+            const double dpi_scale = target.dpi_scale;
+            const ff_dx12_rotation rotation = target.rotation;
+            const ff_dx12_rotation stale = (ff_dx12_rotation)((rotation + 2) % ff_dx12_rotation_count);
+            const UINT messages[] = { WM_SIZE, WM_MOVE, WM_EXITSIZEMOVE, WM_DISPLAYCHANGE, WM_DPICHANGED };
+
+            for (UINT msg : messages)
+            {
+                target.rotation = stale;
+                target.dpi_scale = dpi_scale + 1.0;
+
+                ff_dx12_target_window_handle_message(&target, msg);
+                Assert::AreEqual((int)stale, (int)target.rotation);
+                Assert::AreEqual(dpi_scale + 1.0, target.dpi_scale);
+
+                Assert::IsTrue(ff_dx12_prepare_render());
+                Assert::AreEqual((int)rotation, (int)target.rotation);
+                Assert::AreEqual(dpi_scale, target.dpi_scale);
+                Assert::IsTrue(ff_dx12_target_window_valid(&target));
+            }
+
+            ff_dx12_target_window_destroy(&target);
+        }
+
+        // Unrelated messages must not queue work, and neither may a minimized window, whose empty
+        // client area would shrink the swap chain only to rebuild it on restore.
+        TEST_METHOD(handle_message_ignores_other_messages_and_minimized_windows)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+
+            ff_dx12_target_window target{};
+            Assert::IsTrue(ff_dx12_target_window_init(&target, create_window()));
+
+            const ff_dx12_rotation stale = (ff_dx12_rotation)((target.rotation + 2) % ff_dx12_rotation_count);
+            target.rotation = stale;
+
+            ff_dx12_target_window_handle_message(&target, WM_PAINT);
+            Assert::IsTrue(ff_dx12_prepare_render());
+            Assert::AreEqual((int)stale, (int)target.rotation);
+
+            ::ShowWindow(this->hwnd, SW_SHOWMINNOACTIVE);
+            Assert::IsTrue(::IsIconic(this->hwnd) != FALSE);
+
+            ff_dx12_target_window_handle_message(&target, WM_SIZE);
+            Assert::IsTrue(ff_dx12_prepare_render());
+            Assert::AreEqual((int)stale, (int)target.rotation);
 
             ff_dx12_target_window_destroy(&target);
         }

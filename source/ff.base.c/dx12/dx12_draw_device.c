@@ -277,6 +277,9 @@ bool ff_dx12_draw_device_begin(ff_dx12_draw_device* device, ff_dx12_commands* co
     const bool has_depth = depth && ff_dx12_depth_valid(depth);
     FF_ASSERT_RET_VAL(!has_depth || ff_dx12_depth_sample_count(depth) == target->desc.SampleDesc.Count, false);
 
+    const ff_point_size physical_size = ff_dx12_target_size_physical_pixel_size(target_size);
+    FF_CHECK_RET_VAL(!has_depth || ff_dx12_depth_set_size(depth, physical_size.x, physical_size.y), false);
+
     ff_dx12_draw_device_end(device);
 
     ff_matrix view_matrix;
@@ -325,12 +328,16 @@ bool ff_dx12_draw_device_begin(ff_dx12_draw_device* device, ff_dx12_commands* co
         ff_dx12_depth_clear_depth(device->depth, commands, 0.0f);
     }
 
+    const ff_rect_float physical_view_rect = ignore_rotation
+        ? view_rect
+        : ff_dx12_target_size_logical_to_physical_rect(target_size, view_rect);
+
     const D3D12_VIEWPORT viewport =
     {
-        .TopLeftX = view_rect.left,
-        .TopLeftY = view_rect.top,
-        .Width = view_rect.right - view_rect.left,
-        .Height = view_rect.bottom - view_rect.top,
+        .TopLeftX = physical_view_rect.left,
+        .TopLeftY = physical_view_rect.top,
+        .Width = physical_view_rect.right - physical_view_rect.left,
+        .Height = physical_view_rect.bottom - physical_view_rect.top,
         .MinDepth = 0.0f,
         .MaxDepth = 1.0f,
     };

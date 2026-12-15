@@ -869,23 +869,32 @@ be applied to every test that guards an ordering constraint.
 
 ### Not ported
 
-- Window-message-driven resize (`WM_SIZE`, `WM_ENTERSIZEMOVE`,
-  `WM_EXITSIZEMOVE` deferring the resize until the drag ends). The C port
-  exposes `set_size` and expects the caller to drive it; connecting that to
-  `ff_window`'s signals is a follow-up. `ff.test.c` does this itself for now,
-  and that implementation is the model for the eventual built-in version.
-- Display rotation. See "Display rotation and DPI" below for the full design;
-  the short version is that rotated displays currently get identity rotation,
-  and the types added in milestone 6b carry a rotation field so support can be
-  added later without reshaping any API.
+- Pausing rendering during a drag (`WM_ENTERSIZEMOVE`/`WM_EXITSIZEMOVE`). The
+  resize itself is message-driven: the caller forwards its window's messages to
+  `ff_dx12_target_window_handle_message`, which queues a deferred resize for
+  `WM_SIZE`, `WM_MOVE`, `WM_EXITSIZEMOVE`, `WM_DISPLAYCHANGE`, and
+  `WM_DPICHANGED`. `ff.test.c` still pauses its own loop during a drag.
 
 ## Display rotation and DPI
 
-Neither is supported yet, and neither blocks anything. This section exists so
-that the decision is a deliberate deferral with a known implementation path
-rather than something rediscovered later.
+Both are implemented; the rest of this section is the design they follow.
 
 ### Current state
+
+The swap chain is sized to the physical (rotated) size and `SetRotation` gets
+the inverse of the display orientation. The draw device renders through the
+rotated view matrix into a physical viewport, and `ff_dx12_target_size` carries
+the real `rotation` and `dpi_scale`. Rotation and DPI are re-read only inside
+`ff_dx12_target_window_set_size`, which runs on the render thread from a
+deferred resize. `ff_dx12_target_window_handle_message` queues that resize for
+every message that can change size, monitor, orientation, or DPI, and it may
+be called from the window's thread because it only touches the locked deferral
+queue. Moving to a monitor with a different orientation but the same DPI sends
+no `WM_SIZE` or `WM_DPICHANGED`, which is why `WM_MOVE` and `WM_EXITSIZEMOVE`
+are included. Rotating a real display showed that a 180-degree flip, or 90 to
+270, sends only `WM_DISPLAYCHANGE` to the window. A DPI-only change updates `dpi_scale` without rebuilding, since
+DPI never sizes a buffer, and a failed query keeps the current value. A
+minimized window queues nothing.
 
 Resize is complete and verified: `ff_dx12_target_window_set_size` waits for
 idle, drops every back buffer reference (draining the keep-alive list, since
@@ -895,16 +904,6 @@ previous failure that left the buffers missing still forces a rebuild rather
 than hitting the same-size early-out. This was exercised against the running
 sample across four resizes plus minimize, restore, and maximize, with pacing
 holding stage 0 throughout.
-
-DPI is handled far enough to be correct: `window.c` responds to `WM_DPICHANGED`
-by moving the window to the suggested rect, and since everything renders in
-physical pixels, `GetClientRect` already returns post-DPI pixels and the swap
-chain is always the right size. What is missing is a `dpi_scale` concept, which
-only matters once there is a *logical* coordinate system — the legacy used
-`dpi_scale` exclusively for logical/scaled conversions and never for buffer
-sizing.
-
-Rotation is entirely absent.
 
 ### Why doing rotation ourselves is faster than letting the OS do it
 
@@ -965,7 +964,9 @@ Split across the window layer and the graphics layer:
    unrotated matrix. `ignore_rotation` means "draw as if the display were not
    rotated", and is what an offscreen intermediate that will itself be rotated
    later needs.
-6. **Handling `WM_DPICHANGED`** beyond repositioning, once `dpi_scale` exists.
+6. **Re-checking on window messages** (`WM_SIZE`, `WM_MOVE`, `WM_EXITSIZEMOVE`,
+   `WM_DISPLAYCHANGE`, `WM_DPICHANGED`), since a 180-degree flip or a move to a
+   differently rotated monitor changes no window size.
 
 ### What milestone 6b does about it now
 
@@ -1597,8 +1598,9 @@ stayed at stage 0 (one frame of latency, vsync on) with zero transitions.
 ### 6b. Math types, pulled in as needed — DONE
 
 Implemented. `base/point.h` and `base/rect.h` hold the generally useful geometry
-types; `dx12/dx12_color.{h,c}` and `dx12/dx12_matrix.{h,c}` hold the types only
-the DX12 renderer will ever use. 81 tests in
+types; `dx12/dx12_color.{h,c}`, `dx12/dx12_matrix.{h,c}`, and
+`dx12/dx12_target_size.{h,c}` (rotation, target size, and the view matrix built
+from them) hold the types only the DX12 renderer will ever use. 81 tests in
 `test/ff.test.unit.c/base/math_types_tests.cpp` cover all 73 public functions,
 suite now 1016.
 

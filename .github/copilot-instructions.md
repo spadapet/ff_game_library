@@ -35,6 +35,7 @@ These apply to every project in this repo.
 - Use `wchar_t` (not `char16_t`) for wide strings, since every wide Win32/CRT API takes `wchar_t*`.
 - Add a `static_assert` on `sizeof` for structs whose layout matters, following `value.c` and `string_builder.c`.
 - Add new .c/.h files to both `ff.base.c.vcxproj` and `ff.base.c.vcxproj.filters`, and add public headers to `include/ff.base.c.h`.
+- In `include/ff.base.c.h`, `pch.h` comes first, followed by one block per folder separated by a single blank line. Folders and the file names within each folder are in ordinal (ASCII) order, so `string.h` precedes `string_builder.h` and `dx12_resource.h` precedes `dx12_resource_state.h`. Every public header is listed; private headers (`pch.h` aside, anything named `*_internal.h`) never are. Each public header must include what it needs, so this order never has to satisfy dependencies.
 
 #### Allocation failures and simplicity
 

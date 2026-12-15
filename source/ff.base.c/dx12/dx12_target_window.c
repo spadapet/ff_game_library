@@ -1,31 +1,98 @@
 #include "pch.h"
 #include "base/assert.h"
 #include "base/string.h"
+#include "base/timer.h"
 #include "dx12/dx12_descriptor_allocator.h"
 #include "dx12/dx12_globals.h"
 #include "dx12/dx12_internal.h"
 #include "dx12/dx12_queue.h"
 #include "dx12/dx12_target_window.h"
 
-static int64_t perf_counter(void)
+// Both are re-read whenever a window message reports a possible display change, so a failed query
+// keeps the current value: a transient failure during a display change must not rebuild the swap
+// chain at a default and then rebuild it back.
+static double query_dpi_scale(const ff_dx12_target_window* target)
 {
-    LARGE_INTEGER value;
-    QueryPerformanceCounter(&value);
-    return value.QuadPart;
+    const UINT dpi = GetDpiForWindow(target->hwnd);
+    const double dpi_scale = dpi ? (double)dpi / (double)USER_DEFAULT_SCREEN_DPI : target->dpi_scale;
+    return dpi_scale > 1.0 ? dpi_scale : 1.0;
 }
 
-static double perf_frequency(void)
+static ff_dx12_rotation query_rotation(const ff_dx12_target_window* target)
 {
-    static double frequency;
+    ff_dx12_rotation rotation = target->rotation;
+    HMONITOR monitor = MonitorFromWindow(target->hwnd, MONITOR_DEFAULTTONEAREST);
+    MONITORINFOEXW monitor_info = { .cbSize = sizeof(monitor_info) };
+    DEVMODEW mode = { .dmSize = sizeof(mode) };
 
-    if (!frequency)
+    if (monitor && GetMonitorInfoW(monitor, (MONITORINFO*)&monitor_info) &&
+        EnumDisplaySettingsW(monitor_info.szDevice, ENUM_CURRENT_SETTINGS, &mode))
     {
-        LARGE_INTEGER value;
-        QueryPerformanceFrequency(&value);
-        frequency = (double)value.QuadPart;
+        internal_ff_dx12_rotation_from_display_orientation(mode.dmDisplayOrientation, &rotation);
     }
 
-    return frequency;
+    return rotation;
+}
+
+bool internal_ff_dx12_rotation_from_display_orientation(DWORD orientation, ff_dx12_rotation* rotation)
+{
+    FF_ASSERT_RET_VAL(rotation, false);
+
+    switch (orientation)
+    {
+        case DMDO_DEFAULT:
+            *rotation = ff_dx12_rotation_none;
+            return true;
+
+        case DMDO_90:
+            *rotation = ff_dx12_rotation_90;
+            return true;
+
+        case DMDO_180:
+            *rotation = ff_dx12_rotation_180;
+            return true;
+
+        case DMDO_270:
+            *rotation = ff_dx12_rotation_270;
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+DXGI_MODE_ROTATION internal_ff_dx12_rotation_to_dxgi(ff_dx12_rotation rotation)
+{
+    switch (rotation)
+    {
+        case ff_dx12_rotation_none:
+            return DXGI_MODE_ROTATION_IDENTITY;
+
+        case ff_dx12_rotation_90:
+            return DXGI_MODE_ROTATION_ROTATE270;
+
+        case ff_dx12_rotation_180:
+            return DXGI_MODE_ROTATION_ROTATE180;
+
+        case ff_dx12_rotation_270:
+            return DXGI_MODE_ROTATION_ROTATE90;
+
+        default:
+            FF_DEBUG_FAIL();
+            return DXGI_MODE_ROTATION_UNSPECIFIED;
+    }
+}
+
+static bool apply_rotation(ff_dx12_target_window* target)
+{
+    if (FAILED(IDXGISwapChain4_SetRotation(target->swap_chain,
+        internal_ff_dx12_rotation_to_dxgi(target->rotation))))
+    {
+        ff_dx12_device_fatal_error(FF_SVL("Swap chain rotation failed"));
+        return false;
+    }
+
+    return true;
 }
 
 uint32_t ff_dx12_target_window_pacing_latency(const ff_dx12_target_window* target)
@@ -271,13 +338,21 @@ bool ff_dx12_target_window_set_size(ff_dx12_target_window* target, size_t width,
     // ff_dx12_defer_resize_target instead of calling this directly.
     FF_DX12_ASSERT_OWNER();
 
-    // A minimized window has a zero-sized client area, which DXGI rejects.
-    width = width ? width : 1;
-    height = height ? height : 1;
+    const ff_dx12_target_size size =
+    {
+        .pixel_size = ff_point_size_make(width ? width : 1, height ? height : 1),
+        .rotation = query_rotation(target),
+        .dpi_scale = query_dpi_scale(target),
+    };
+    const ff_point_size physical_size = ff_dx12_target_size_physical_pixel_size(size);
+
+    target->dpi_scale = size.dpi_scale;
 
     // Nothing to do only when the swap chain is fully built at this size already. A previous
     // failure can leave the buffers missing at the right size, which still needs a rebuild.
-    const bool size_changed = (width != target->width) || (height != target->height);
+    // DPI only scales drawing and never a buffer, so it alone is no reason to rebuild.
+    const bool size_changed = size.pixel_size.x != target->width || size.pixel_size.y != target->height ||
+        size.rotation != target->rotation;
     const bool fully_built = target->swap_chain &&
         target->back_buffers_created == FF_DX12_TARGET_WINDOW_BUFFER_COUNT;
     FF_CHECK_RET_VAL(size_changed || !fully_built, true);
@@ -289,21 +364,22 @@ bool ff_dx12_target_window_set_size(ff_dx12_target_window* target, size_t width,
     destroy_back_buffers(target);
     close_latency_handle(target);
 
-    target->width = width;
-    target->height = height;
+    target->width = size.pixel_size.x;
+    target->height = size.pixel_size.y;
+    target->rotation = size.rotation;
 
     if (target->swap_chain)
     {
         DXGI_SWAP_CHAIN_DESC1 desc;
         if (FAILED(IDXGISwapChain4_GetDesc1(target->swap_chain, &desc)) ||
             FAILED(IDXGISwapChain4_ResizeBuffers(target->swap_chain, FF_DX12_TARGET_WINDOW_BUFFER_COUNT,
-                (UINT)width, (UINT)height, desc.Format, desc.Flags)))
+                (UINT)physical_size.x, (UINT)physical_size.y, desc.Format, desc.Flags)))
         {
             ff_dx12_device_fatal_error(FF_SVL("Swap chain resize failed"));
             return false;
         }
     }
-    else if (!create_swap_chain(target, width, height))
+    else if (!create_swap_chain(target, physical_size.x, physical_size.y))
     {
         return false;
     }
@@ -315,7 +391,7 @@ bool ff_dx12_target_window_set_size(ff_dx12_target_window* target, size_t width,
     target->pacing.refresh_seconds = internal_ff_dx12_pacing_refresh_seconds(target->hwnd);
     internal_ff_dx12_pacing_interrupt(&target->pacing);
 
-    return apply_latency(target) && create_back_buffers(target);
+    return apply_rotation(target) && apply_latency(target) && create_back_buffers(target);
 }
 
 size_t ff_dx12_target_window_width(const ff_dx12_target_window* target)
@@ -324,10 +400,36 @@ size_t ff_dx12_target_window_width(const ff_dx12_target_window* target)
     return target->width;
 }
 
+ff_dx12_target_size ff_dx12_target_window_size(const ff_dx12_target_window* target)
+{
+    FF_ASSERT_RET_VAL(target, ((ff_dx12_target_size){ 0 }));
+
+    return (ff_dx12_target_size)
+    {
+        .pixel_size = ff_point_size_make(target->width, target->height),
+        .rotation = target->rotation,
+        .dpi_scale = target->dpi_scale,
+    };
+}
+
 size_t ff_dx12_target_window_height(const ff_dx12_target_window* target)
 {
     FF_ASSERT_RET_VAL(target, 0);
     return target->height;
+}
+
+void ff_dx12_target_window_handle_message(ff_dx12_target_window* target, UINT msg)
+{
+    FF_ASSERT_RET(target);
+    FF_CHECK_RET(msg == WM_SIZE || msg == WM_MOVE || msg == WM_EXITSIZEMOVE ||
+        msg == WM_DISPLAYCHANGE || msg == WM_DPICHANGED);
+
+    // A minimized window reports an empty client area, and shrinking the swap chain to match would
+    // only force another rebuild on restore.
+    RECT client;
+    FF_CHECK_RET(target->hwnd && !IsIconic(target->hwnd) && GetClientRect(target->hwnd, &client));
+
+    ff_dx12_defer_resize_target(target, (size_t)(client.right - client.left), (size_t)(client.bottom - client.top));
 }
 
 size_t ff_dx12_target_window_buffer_count(const ff_dx12_target_window* target)
@@ -410,7 +512,7 @@ bool ff_dx12_target_window_begin_render(ff_dx12_target_window* target, ff_dx12_c
 
 static bool update_pacing(ff_dx12_target_window* target, double busy_seconds)
 {
-    const int64_t now = perf_counter();
+    const int64_t now = ff_timer_perf_counter();
     const int64_t last = target->pacing.last_tick;
     const uint32_t latency_before = internal_ff_dx12_pacing_latency(&target->pacing);
     target->pacing.last_tick = now;
@@ -418,7 +520,7 @@ static bool update_pacing(ff_dx12_target_window* target, double busy_seconds)
     // The first frame after init, a resize or a reset has no previous tick to measure against.
     FF_CHECK_RET_VAL(last, true);
 
-    double frame_seconds = (double)(now - last) / perf_frequency();
+    double frame_seconds = (double)(now - last) / ff_timer_perf_frequency();
 
     // After a missed vblank the latency handle is already signaled, so the following frame does
     // not block and is measured back-to-back with this one. That is the tail of one long frame,
@@ -450,7 +552,7 @@ bool ff_dx12_target_window_end_render(ff_dx12_target_window* target, ff_dx12_com
     //
     // Time spent blocked here is not the app being slow, so it is measured and excluded from what
     // the pacing ladder blames on the app.
-    const int64_t wait_start = perf_counter();
+    const int64_t wait_start = ff_timer_perf_counter();
 
     if (target->latency_handle && WaitForSingleObjectEx(target->latency_handle, INFINITE, FALSE) == WAIT_FAILED)
     {
@@ -458,7 +560,7 @@ bool ff_dx12_target_window_end_render(ff_dx12_target_window* target, ff_dx12_com
         return false;
     }
 
-    const double wait_seconds = (double)(perf_counter() - wait_start) / perf_frequency();
+    const double wait_seconds = (double)(ff_timer_perf_counter() - wait_start) / ff_timer_perf_frequency();
 
     ff_dx12_commands_resource_state(commands, ff_dx12_target_window_resource(target),
         D3D12_RESOURCE_STATE_PRESENT, 0, 1, 0, 1);
@@ -473,7 +575,7 @@ bool ff_dx12_target_window_end_render(ff_dx12_target_window* target, ff_dx12_com
     }
 
     const double frame_seconds = target->pacing.last_tick
-        ? (double)(perf_counter() - target->pacing.last_tick) / perf_frequency()
+        ? (double)(ff_timer_perf_counter() - target->pacing.last_tick) / ff_timer_perf_frequency()
         : 0.0;
 
     const double busy_seconds = (frame_seconds > wait_seconds) ? frame_seconds - wait_seconds : 0.0;

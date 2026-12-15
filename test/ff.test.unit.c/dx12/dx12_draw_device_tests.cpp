@@ -546,6 +546,41 @@ namespace ff::test::dx12
             ff_dx12_wait_for_idle();
         }
 
+        TEST_METHOD(begin_resizes_depth_to_rotated_physical_size)
+        {
+            scoped_device scope;
+
+            ff_dx12_texture_params params = ff_dx12_texture_params_default(64, 32);
+            ff_dx12_texture texture{};
+            Assert::IsTrue(ff_dx12_texture_init(&texture, &params));
+
+            ff_dx12_target_texture target{};
+            Assert::IsTrue(ff_dx12_target_texture_init(&target, &texture, 0, 1, 0));
+
+            ff_dx12_depth depth{};
+            Assert::IsTrue(ff_dx12_depth_init(&depth, 1, 1, 1));
+
+            ff_dx12_commands commands{};
+            Assert::IsTrue(ff_dx12_queue_new_commands(ff_dx12_direct_queue(), &commands));
+
+            ff_dx12_target_size target_size = ff_dx12_target_size_make(32, 64);
+            target_size.rotation = ff_dx12_rotation_90;
+            const ff_rect_float rect = ff_rect_float_make(0.0f, 0.0f, 32.0f, 64.0f);
+
+            Assert::IsTrue(ff_dx12_draw_device_begin(&scope.device, &commands,
+                ff_dx12_target_texture_resource(&target), ff_dx12_target_texture_view(&target),
+                target_size, ff_dx12_target_texture_format(&target), &depth, rect, rect, false));
+            Assert::AreEqual((size_t)64, ff_dx12_depth_width(&depth));
+            Assert::AreEqual((size_t)32, ff_dx12_depth_height(&depth));
+
+            ff_dx12_draw_device_end(&scope.device);
+            ff_dx12_queue_execute(ff_dx12_direct_queue(), &commands);
+            ff_dx12_wait_for_idle();
+            ff_dx12_depth_destroy(&depth);
+            ff_dx12_target_texture_destroy(&target);
+            ff_dx12_texture_destroy(&texture);
+        }
+
         TEST_METHOD(sprite_draw_rejects_multisampled_source_views)
         {
             scoped_pixel_scene scene;

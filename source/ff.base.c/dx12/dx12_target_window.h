@@ -5,6 +5,7 @@
 #include "dx12_device_child.h"
 #include "dx12_pacing.h"
 #include "dx12_resource.h"
+#include "dx12_target_size.h"
 
 #define FF_DX12_TARGET_WINDOW_BUFFER_COUNT 2
 
@@ -27,6 +28,8 @@ typedef struct ff_dx12_target_window
 
     size_t width;
     size_t height;
+    ff_dx12_rotation rotation;
+    double dpi_scale;
 
     ff_dx12_pacing pacing;
 } ff_dx12_target_window;
@@ -40,8 +43,14 @@ bool ff_dx12_target_window_valid(const ff_dx12_target_window* target);
 // reports a zero client area and DXGI rejects zero-sized buffers.
 bool ff_dx12_target_window_set_size(ff_dx12_target_window* target, size_t width, size_t height);
 
+// Safe to call from the window's thread for every message it receives. Messages that can change the
+// size, display rotation, or DPI only queue a deferred resize, which ff_dx12_prepare_render applies
+// on the render thread and which rebuilds the swap chain only if something actually changed.
+void ff_dx12_target_window_handle_message(ff_dx12_target_window* target, UINT msg);
+
 size_t ff_dx12_target_window_width(const ff_dx12_target_window* target);
 size_t ff_dx12_target_window_height(const ff_dx12_target_window* target);
+ff_dx12_target_size ff_dx12_target_window_size(const ff_dx12_target_window* target);
 DXGI_FORMAT ff_dx12_target_window_format(void);
 size_t ff_dx12_target_window_buffer_count(const ff_dx12_target_window* target);
 

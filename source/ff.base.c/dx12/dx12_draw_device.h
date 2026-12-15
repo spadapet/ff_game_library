@@ -5,6 +5,7 @@
 #include "dx12_depth.h"
 #include "dx12_draw_state.h"
 #include "dx12_instance_bucket.h"
+#include "dx12_target_size.h"
 #include "dx12_texture_view.h"
 #include "dx12_palette.h"
 

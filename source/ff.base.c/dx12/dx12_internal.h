@@ -8,6 +8,7 @@
 #include "dx12_device_child.h"
 #include "dx12_draw_state.h"
 #include "dx12_pacing.h"
+#include "dx12_target_size.h"
 
 #define FF_DX12_MAX_RENDER_COUNT 0x80000
 #define FF_DX12_MAX_RENDER_DEPTH 1.0f
@@ -129,6 +130,8 @@ bool internal_ff_dx12_depth_reset(ff_dx12_depth* depth);
 bool internal_ff_dx12_target_texture_reset(ff_dx12_target_texture* target);
 void internal_ff_dx12_target_window_before_reset(ff_dx12_target_window* target);
 bool internal_ff_dx12_target_window_reset(ff_dx12_target_window* target);
+bool internal_ff_dx12_rotation_from_display_orientation(DWORD orientation, ff_dx12_rotation* rotation);
+DXGI_MODE_ROTATION internal_ff_dx12_rotation_to_dxgi(ff_dx12_rotation rotation);
 
 void internal_ff_dx12_object_cache_before_reset(ff_dx12_object_cache* cache);
 

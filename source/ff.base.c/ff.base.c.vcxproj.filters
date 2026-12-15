@@ -35,6 +35,9 @@
     <ClCompile Include="dx12\dx12_matrix.c">
       <Filter>dx12</Filter>
     </ClCompile>
+    <ClCompile Include="dx12\dx12_target_size.c">
+      <Filter>dx12</Filter>
+    </ClCompile>
     <ClCompile Include="dx12\dx12_shader.c">
       <Filter>dx12</Filter>
     </ClCompile>
@@ -176,6 +179,7 @@
     <ClCompile Include="app\app.c">
       <Filter>app</Filter>
     </ClCompile>
+    <ClCompile Include="base\timer.c" />
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
@@ -213,6 +217,9 @@
       <Filter>dx12</Filter>
     </ClInclude>
     <ClInclude Include="dx12\dx12_matrix.h">
+      <Filter>dx12</Filter>
+    </ClInclude>
+    <ClInclude Include="dx12\dx12_target_size.h">
       <Filter>dx12</Filter>
     </ClInclude>
     <ClInclude Include="dx12\dx12_shader.h">
@@ -362,6 +369,7 @@
     <ClInclude Include="app\app.h">
       <Filter>app</Filter>
     </ClInclude>
+    <ClInclude Include="base\timer.h" />
   </ItemGroup>
   <ItemGroup>
     <Filter Include="base">

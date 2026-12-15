@@ -205,11 +205,7 @@ static bool sprites_render(ff_test_app* app, ff_dx12_commands* commands)
         s_sprites.texture_filled = true;
     }
 
-    ff_dx12_target_size target_size;
-    target_size.pixel_size.x = width;
-    target_size.pixel_size.y = height;
-    target_size.rotation = ff_dx12_rotation_none;
-    target_size.dpi_scale = 1.0;
+    const ff_dx12_target_size target_size = ff_dx12_target_window_size(&app->target);
 
     const ff_rect_float view_rect = ff_rect_float_make(0.0f, 0.0f, (float)width, (float)height);
     const ff_rect_float world_rect = ff_rect_float_make(0.0f, 0.0f, SPRITES_WORLD_WIDTH, SPRITES_WORLD_HEIGHT);

@@ -337,19 +337,13 @@ static void on_window_message(void* args, void* cookie)
     ff_window_message* message = (ff_window_message*)args;
     ff_test_app* app = (ff_test_app*)cookie;
 
+    if (app->graphics_valid)
+    {
+        ff_dx12_target_window_handle_message(&app->target, message->msg);
+    }
+
     switch (message->msg)
     {
-        // Queued rather than applied here. Today this is the same thread as the render loop, but
-        // going through the queue is what lets the loop move to its own thread later, and the
-        // queue coalesces a drag's worth of sizes down to the last one either way.
-        case WM_SIZE:
-            if (app->graphics_valid)
-            {
-                ff_dx12_defer_resize_target(&app->target,
-                    (size_t)LOWORD(message->lp), (size_t)HIWORD(message->lp));
-            }
-            break;
-
         // Dragging a window edge sends a flood of WM_SIZE messages, and rebuilding the swap chain
         // for each one means waiting for idle over and over. Hold off until the drag ends.
         case WM_ENTERSIZEMOVE:

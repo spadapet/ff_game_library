@@ -56,6 +56,7 @@ namespace ff::test::base
                 Assert::IsTrue(std::abs(a - e) < 0.0001f);
             }
         }
+
     }
 
     TEST_CLASS(point_tests)
@@ -719,6 +720,44 @@ namespace ff::test::base
             Assert::AreEqual((size_t)600, size.pixel_size.y);
             Assert::IsTrue(size.rotation == ff_dx12_rotation_none);
             Assert::AreEqual(1.0, size.dpi_scale);
+        }
+
+        TEST_METHOD(physical_size_swaps_for_quarter_turns)
+        {
+            ff_dx12_target_size size = ff_dx12_target_size_make(800, 600);
+
+            for (int i = 0; i < ff_dx12_rotation_count; i++)
+            {
+                size.rotation = (ff_dx12_rotation)i;
+                const ff_point_size physical = ff_dx12_target_size_physical_pixel_size(size);
+                const bool swaps = i == ff_dx12_rotation_90 || i == ff_dx12_rotation_270;
+
+                Assert::AreEqual(swaps ? (size_t)600 : (size_t)800, physical.x);
+                Assert::AreEqual(swaps ? (size_t)800 : (size_t)600, physical.y);
+            }
+        }
+
+        TEST_METHOD(logical_rect_converts_to_physical_orientation)
+        {
+            ff_dx12_target_size size = ff_dx12_target_size_make(800, 600);
+            const ff_rect_float rect = ff_rect_float_make(100.0f, 150.0f, 300.0f, 350.0f);
+            const ff_rect_float expected[] =
+            {
+                ff_rect_float_make(100.0f, 150.0f, 300.0f, 350.0f),
+                ff_rect_float_make(150.0f, 500.0f, 350.0f, 700.0f),
+                ff_rect_float_make(500.0f, 250.0f, 700.0f, 450.0f),
+                ff_rect_float_make(250.0f, 100.0f, 450.0f, 300.0f),
+            };
+
+            for (int i = 0; i < ff_dx12_rotation_count; i++)
+            {
+                size.rotation = (ff_dx12_rotation)i;
+                const ff_rect_float physical = ff_dx12_target_size_logical_to_physical_rect(size, rect);
+                Assert::AreEqual(expected[i].left, physical.left);
+                Assert::AreEqual(expected[i].top, physical.top);
+                Assert::AreEqual(expected[i].right, physical.right);
+                Assert::AreEqual(expected[i].bottom, physical.bottom);
+            }
         }
 
         TEST_METHOD(maps_world_corners_to_clip_space)
