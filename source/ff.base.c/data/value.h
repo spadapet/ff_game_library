@@ -14,7 +14,9 @@ typedef struct ff_value
         GUID guid;
 
         int32_t i32;
+        uint32_t u32;
         int64_t i64;
+        uint64_t u64;
         float f32;
         double f64;
 
@@ -43,7 +45,9 @@ ff_value ff_value_new_null(void);
 ff_value ff_value_new_boolean(bool value);
 ff_value ff_value_new_guid(GUID value);
 ff_value ff_value_new_int32(int32_t value);
+ff_value ff_value_new_uint32(uint32_t value);
 ff_value ff_value_new_int64(int64_t value);
+ff_value ff_value_new_uint64(uint64_t value);
 ff_value ff_value_new_float32(float value);
 ff_value ff_value_new_float64(double value);
 ff_value ff_value_new_point_int32(int32_t x, int32_t y);

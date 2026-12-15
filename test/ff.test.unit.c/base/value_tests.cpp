@@ -167,6 +167,17 @@ namespace ff::test::base
             Assert::AreEqual<int32_t>(INT32_MAX, ff_value_new_int32(INT32_MAX).i32);
         }
 
+        TEST_METHOD(uint32_stores_limits)
+        {
+            const uint32_t values[] = { 0, (uint32_t)INT32_MAX + 1, UINT32_MAX };
+            for (uint32_t value : values)
+            {
+                const ff_value result = ff_value_new_uint32(value);
+                Assert::IsTrue(result.type == ff_value_type_uint32);
+                Assert::AreEqual<uint32_t>(value, result.u32);
+            }
+        }
+
         TEST_METHOD(int64_stores_value)
         {
             ff_value v = ff_value_new_int64(-9000000000LL);
@@ -178,6 +189,17 @@ namespace ff::test::base
         {
             Assert::AreEqual<int64_t>(INT64_MIN, ff_value_new_int64(INT64_MIN).i64);
             Assert::AreEqual<int64_t>(INT64_MAX, ff_value_new_int64(INT64_MAX).i64);
+        }
+
+        TEST_METHOD(uint64_stores_limits)
+        {
+            const uint64_t values[] = { 0, (uint64_t)INT64_MAX + 1, UINT64_MAX };
+            for (uint64_t value : values)
+            {
+                const ff_value result = ff_value_new_uint64(value);
+                Assert::IsTrue(result.type == ff_value_type_uint64);
+                Assert::AreEqual<uint64_t>(value, result.u64);
+            }
         }
 
         // ====================================================================

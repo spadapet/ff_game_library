@@ -116,7 +116,9 @@ static size_t get_value_payload_size(ff_value_type type)
         case ff_value_type_guid: return sizeof(GUID);
 
         case ff_value_type_int32: return sizeof(int32_t);
+        case ff_value_type_uint32: return sizeof(uint32_t);
         case ff_value_type_int64: return sizeof(int64_t);
+        case ff_value_type_uint64: return sizeof(uint64_t);
         case ff_value_type_float32: return sizeof(float);
         case ff_value_type_float64: return sizeof(double);
 
@@ -614,7 +616,9 @@ static bool validate_value(const ff_ivalue* value, const uint8_t* data, size_t d
         case ff_value_type_boolean:
         case ff_value_type_guid:
         case ff_value_type_int32:
+        case ff_value_type_uint32:
         case ff_value_type_int64:
+        case ff_value_type_uint64:
         case ff_value_type_float32:
         case ff_value_type_float64:
         case ff_value_type_point_int32:
@@ -682,7 +686,6 @@ static bool validate_value(const ff_ivalue* value, const uint8_t* data, size_t d
             break;
 
         default:
-            // The version pins the writer's set of types, so this means corrupt, not merely older.
             return false;
     }
 

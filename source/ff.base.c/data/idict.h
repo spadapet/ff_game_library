@@ -24,7 +24,9 @@ typedef struct ff_ivalue
         GUID guid;
 
         int32_t i32;
+        uint32_t u32;
         int64_t i64;
+        uint64_t u64;
         float f32;
         double f64;
 

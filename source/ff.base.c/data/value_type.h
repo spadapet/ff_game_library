@@ -8,7 +8,9 @@ typedef enum ff_value_type
     ff_value_type_guid,
 
     ff_value_type_int32,
+    ff_value_type_uint32,
     ff_value_type_int64,
+    ff_value_type_uint64,
     ff_value_type_float32,
     ff_value_type_float64,
 

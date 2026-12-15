@@ -34,12 +34,30 @@ ff_value ff_value_new_int32(int32_t value)
     };
 }
 
+ff_value ff_value_new_uint32(uint32_t value)
+{
+    return (ff_value)
+    {
+        .type = ff_value_type_uint32,
+        .u32 = value,
+    };
+}
+
 ff_value ff_value_new_int64(int64_t value)
 {
     return (ff_value)
     {
         .type = ff_value_type_int64,
         .i64 = value,
+    };
+}
+
+ff_value ff_value_new_uint64(uint64_t value)
+{
+    return (ff_value)
+    {
+        .type = ff_value_type_uint64,
+        .u64 = value,
     };
 }
 

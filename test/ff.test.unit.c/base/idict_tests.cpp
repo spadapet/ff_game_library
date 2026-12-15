@@ -170,6 +170,80 @@ namespace ff::test::base
             ff_arena_destroy(&arena);
         }
 
+        TEST_METHOD(unsigned_values_round_trip_through_nested_dict_and_array)
+        {
+            ff_arena arena{};
+            ff_arena_init_heap_global(&arena, 4096);
+
+            ff_dict child{};
+            ff_dict_init(&child, &arena);
+            ff_value maximum = ff_value_new_uint64(UINT64_MAX);
+            ff_dict_set(&child, FF_SVL("$type"), &maximum);
+            ff_value maximum32 = ff_value_new_uint32(UINT32_MAX);
+            ff_dict_set(&child, FF_SVL("maximum32"), &maximum32);
+
+            ff_value items[] = { ff_value_new_uint64(0), ff_value_new_uint64((uint64_t)INT64_MAX + 1),
+                ff_value_new_uint32(0), ff_value_new_uint32((uint32_t)INT32_MAX + 1) };
+            ff_value array = ff_value_new_array(ff_value_span{ items, 4 });
+            ff_dict source{};
+            ff_dict_init(&source, &arena);
+            ff_value nested = ff_value_new_dict(&child);
+            ff_dict_set(&source, FF_SVL("child"), &nested);
+            ff_dict_set(&source, FF_SVL("array"), &array);
+
+            ff_idict dict{};
+            ff_idict_init(&dict, &arena, &source);
+            Assert::IsNotNull(dict.data);
+            ff_span saved = ff_idict_save(&dict, &arena);
+            ff_idict loaded{};
+            Assert::IsTrue(ff_idict_load(&loaded, saved, true, true));
+
+            const ff_ivalue* child_value = ff_idict_get(&loaded, FF_SVL("child"));
+            Assert::IsNotNull(child_value);
+            ff_idict loaded_child = ff_ivalue_as_dict(child_value, &loaded);
+            const ff_ivalue* tag = ff_idict_get(&loaded_child, FF_SVL("$type"));
+            Assert::IsNotNull(tag);
+            Assert::IsTrue(tag->type == ff_value_type_uint64);
+            Assert::AreEqual<uint64_t>(UINT64_MAX, tag->u64);
+            const ff_ivalue* loaded_maximum32 = ff_idict_get(&loaded_child, FF_SVL("maximum32"));
+            Assert::IsNotNull(loaded_maximum32);
+            Assert::IsTrue(loaded_maximum32->type == ff_value_type_uint32);
+            Assert::AreEqual<uint32_t>(UINT32_MAX, loaded_maximum32->u32);
+
+            const ff_ivalue* array_value = ff_idict_get(&loaded, FF_SVL("array"));
+            Assert::IsNotNull(array_value);
+            ff_ivalue_span loaded_items = ff_ivalue_as_array(array_value, &loaded);
+            Assert::AreEqual<size_t>(4, loaded_items.count);
+            Assert::IsTrue(loaded_items.data[0].type == ff_value_type_uint64);
+            Assert::AreEqual<uint64_t>(0, loaded_items.data[0].u64);
+            Assert::IsTrue(loaded_items.data[1].type == ff_value_type_uint64);
+            Assert::AreEqual<uint64_t>((uint64_t)INT64_MAX + 1, loaded_items.data[1].u64);
+            Assert::IsTrue(loaded_items.data[2].type == ff_value_type_uint32);
+            Assert::AreEqual<uint32_t>(0, loaded_items.data[2].u32);
+            Assert::IsTrue(loaded_items.data[3].type == ff_value_type_uint32);
+            Assert::AreEqual<uint32_t>((uint32_t)INT32_MAX + 1, loaded_items.data[3].u32);
+
+            ff_dict restored{};
+            ff_dict_init_from_idict(&restored, &arena, &loaded);
+            ff_dict* restored_child = ff_value_as_dict(ff_dict_get(&restored, FF_SVL("child")));
+            const ff_value* restored_tag = ff_dict_get(restored_child, FF_SVL("$type"));
+            Assert::IsNotNull(restored_tag);
+            Assert::IsTrue(restored_tag->type == ff_value_type_uint64);
+            Assert::AreEqual<uint64_t>(UINT64_MAX, restored_tag->u64);
+            const ff_value* restored_maximum32 = ff_dict_get(restored_child, FF_SVL("maximum32"));
+            Assert::IsNotNull(restored_maximum32);
+            Assert::IsTrue(restored_maximum32->type == ff_value_type_uint32);
+            Assert::AreEqual<uint32_t>(UINT32_MAX, restored_maximum32->u32);
+            ff_value_span restored_items = ff_value_as_array(ff_dict_get(&restored, FF_SVL("array")));
+            Assert::AreEqual<size_t>(4, restored_items.count);
+            Assert::IsTrue(restored_items.data[1].type == ff_value_type_uint64);
+            Assert::AreEqual<uint64_t>((uint64_t)INT64_MAX + 1, restored_items.data[1].u64);
+            Assert::IsTrue(restored_items.data[3].type == ff_value_type_uint32);
+            Assert::AreEqual<uint32_t>((uint32_t)INT32_MAX + 1, restored_items.data[3].u32);
+
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(missing_key_returns_null)
         {
             ff_arena arena{};
