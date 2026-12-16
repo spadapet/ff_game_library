@@ -57,6 +57,67 @@ static uint64_t hash_two_parts(const uint8_t* p, size_t size, size_t split)
 
 namespace ff::test::base
 {
+    struct scoped_hash_builder_files
+    {
+        wchar_t temporary[MAX_PATH]{};
+        wchar_t input[MAX_PATH + 8]{};
+        wchar_t output[MAX_PATH + 8]{};
+        wchar_t executable[MAX_PATH]{};
+
+        scoped_hash_builder_files()
+        {
+            wchar_t directory[MAX_PATH];
+            DWORD length = GetTempPathW(_countof(directory), directory);
+            Assert::IsTrue(length > 0 && length < _countof(directory));
+            Assert::IsTrue(GetTempFileNameW(directory, L"ffh", 0, this->temporary) != 0);
+            Assert::IsTrue(swprintf_s(this->input, L"%ls.json", this->temporary) > 0);
+            Assert::IsTrue(swprintf_s(this->output, L"%ls.h", this->temporary) > 0);
+
+            HMODULE module = nullptr;
+            Assert::IsTrue(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                (LPCWSTR)&hash_two_parts, &module) != FALSE);
+            length = GetModuleFileNameW(module, this->executable, _countof(this->executable));
+            Assert::IsTrue(length > 0 && length < _countof(this->executable));
+            wchar_t* filename = wcsrchr(this->executable, L'\\');
+            Assert::IsNotNull(filename);
+            Assert::IsTrue(wcscpy_s(filename + 1, _countof(this->executable) - (filename + 1 - this->executable),
+                L"..\\..\\ff.hash.build\\bin\\ff.hash.build.exe") == 0);
+        }
+
+        ~scoped_hash_builder_files()
+        {
+            DeleteFileW(this->temporary);
+            DeleteFileW(this->input);
+            DeleteFileW(this->output);
+        }
+
+        void write(const wchar_t* path, const char* text)
+        {
+            FILE* file = nullptr;
+            Assert::AreEqual(0, _wfopen_s(&file, path, L"wb"));
+            Assert::IsNotNull(file);
+            size_t length = strlen(text);
+            Assert::AreEqual(length, fwrite(text, 1, length, file));
+            Assert::AreEqual(0, fclose(file));
+        }
+
+        DWORD run(const wchar_t* path)
+        {
+            wchar_t command[3 * MAX_PATH + 64];
+            Assert::IsTrue(swprintf_s(command, L"\"%ls\" \"%ls\" \"%ls\"", this->executable, path, this->output) > 0);
+            STARTUPINFOW startup{};
+            startup.cb = sizeof(startup);
+            PROCESS_INFORMATION process{};
+            Assert::IsTrue(CreateProcessW(this->executable, command, nullptr, nullptr, FALSE, 0, nullptr, nullptr, &startup, &process) != FALSE);
+            Assert::AreEqual(DWORD(WAIT_OBJECT_0), WaitForSingleObject(process.hProcess, INFINITE));
+            DWORD exit_code = 0;
+            Assert::IsTrue(GetExitCodeProcess(process.hProcess, &exit_code) != FALSE);
+            CloseHandle(process.hThread);
+            CloseHandle(process.hProcess);
+            return exit_code;
+        }
+    };
+
     TEST_CLASS(hash_tests)
     {
     public:
@@ -81,11 +142,70 @@ namespace ff::test::base
             Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("foo")), FF_ID_FOO);
             Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("bar")), FF_ID_BAR);
             Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("a-b-c")), FF_ID_A_B_C);
-            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("Hello World")), FF_ID_GREETING);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("menu.play")), FF_ID_MENU_PLAY);
             Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("res:type")), FF_ID_RES_TYPE);
-            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL(" leading")), FF_ID_LEADING_SPACE);
-            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("")), FF_ID_EMPTY);
-            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("caf\xc3\xa9")), FF_ID_UTF8);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL(" leading")), FF_ID__LEADING);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("")), FF_ID_);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("caf\xc3\xa9")), FF_ID_CAF__);
+        }
+
+        TEST_METHOD(generated_id_looks_up_localized_string)
+        {
+            ff_arena arena{};
+            ff_arena_init_heap_global(&arena, 4096);
+            ff_idict dict{};
+            Assert::IsTrue(ff_json_parse_idict(FF_SVL("{ \"menu.play\": \"Jouer\" }"), &dict, &arena, nullptr));
+            const ff_ivalue* value = ff_idict_get_hash(&dict, FF_ID_MENU_PLAY);
+            Assert::IsNotNull(value);
+            Assert::IsTrue(value->type == ff_value_type_string);
+            ff_string_view text = ff_ivalue_as_string(value, &dict);
+            Assert::AreEqual(size_t(5), text.count);
+            Assert::IsTrue(memcmp(text.data, "Jouer", text.count) == 0);
+            ff_arena_destroy(&arena);
+        }
+
+        TEST_METHOD(hash_builder_ignores_localized_values)
+        {
+            scoped_hash_builder_files files;
+            const char* json[] = { "\xEF\xBB\xBF{\"menu\\u002eplay\":\"Play\"}", "{\"menu.play\":\"Jouer\"}" };
+            char headers[2][256]{};
+            for (size_t i = 0; i < _countof(json); i++)
+            {
+                files.write(files.input, json[i]);
+                Assert::AreEqual(DWORD(0), files.run(files.input));
+                FILE* output = nullptr;
+                Assert::AreEqual(0, _wfopen_s(&output, files.output, L"rb"));
+                size_t length = fread(headers[i], 1, sizeof(headers[i]) - 1, output);
+                Assert::IsTrue(feof(output) != 0 && length > 0);
+                Assert::AreEqual(0, fclose(output));
+            }
+            Assert::IsNotNull(strstr(headers[0], "FF_ID_MENU_PLAY"));
+            Assert::AreEqual(headers[0], headers[1]);
+        }
+
+        TEST_METHOD(hash_builder_rejects_invalid_input_without_replacing_output)
+        {
+            scoped_hash_builder_files files;
+            const char* invalid[] =
+            {
+                "[]", "{\"a\": 1}", "{\"a\": {}}", "{\"a\": \"x\",}",
+                "{\"a\": \"x\"} trailing", "{\"a\": \"x\", \"\\u0061\": \"y\"}",
+                "{\"menu.play\": \"x\", \"menu-play\": \"y\"}", "{\"a\": \"\\q\"}"
+            };
+            files.write(files.output, "unchanged");
+            for (const char* json : invalid)
+            {
+                files.write(files.input, json);
+                Assert::AreNotEqual(DWORD(0), files.run(files.input));
+                FILE* output = nullptr;
+                Assert::AreEqual(0, _wfopen_s(&output, files.output, L"rb"));
+                char contents[10]{};
+                Assert::AreEqual(size_t(9), fread(contents, 1, sizeof(contents), output));
+                Assert::AreEqual(0, fclose(output));
+                Assert::AreEqual("unchanged", contents);
+            }
+            files.write(files.temporary, "{}");
+            Assert::AreNotEqual(DWORD(0), files.run(files.temporary));
         }
 
         TEST_METHOD(hash_wstring_matches_hash_bytes)

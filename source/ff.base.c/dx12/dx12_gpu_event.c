@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/string.h"
 #include "dx12/dx12_gpu_event.h"
 
 static const ff_wstring_view s_event_names[ff_dx12_gpu_event_count] =

@@ -1,6 +1,8 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/log.h"
+#include "base/string.h"
 #include "dx12/dx12_internal.h"
 #include "dx12/dx12_pacing.h"
 

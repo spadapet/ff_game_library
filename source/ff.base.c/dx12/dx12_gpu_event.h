@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../base/string.h"
+#include "../base/string_view.h"
 
 // Named, colored scopes around GPU work, shown as a nested timeline by PIX and RenderDoc. Ends
 // have to match begins on the same command list, since the debugger builds the tree from that

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../base/string.h"
+#include "../base/string_view.h"
 
 bool ff_dx12_format_compressed(DXGI_FORMAT format);
 bool ff_dx12_format_color(DXGI_FORMAT format);

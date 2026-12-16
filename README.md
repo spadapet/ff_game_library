@@ -16,13 +16,13 @@ git clone --recursive https://github.com/spadapet/ff_game_library.git
 
 ## Generated string IDs
 
-Add a UTF-8 text file to a repository C or C++ project as a `HashStringIds` item:
+Add a UTF-8 `.json` file to a repository C or C++ project as a `HashStringIds` item:
 
 ```xml
-<HashStringIds Include="assets\strings.txt" />
+<HashStringIds Include="assets\strings.json" />
 ```
 
-Each nonempty line contains an uppercase ID (`A`–`Z`, `0`–`9`, `_`, starting with a letter), one separating space, and the exact string to hash. For example, `RES_TYPE res:type` emits `FF_ID_RES_TYPE`; any spaces after the separator belong to the string. Empty strings are allowed. A UTF-8 BOM and CRLF or LF line endings are supported. Duplicate IDs, malformed input, and distinct strings with the same hash fail the build.
+The file must contain a flat object mapping stable keys to string values, for example `{ "menu.play": "Play" }`. The generated `FF_ID_MENU_PLAY` hashes the decoded key `menu.play`, not the value, so localized files can use the same keys with different text. Macro names uppercase ASCII letters and replace every other non-alphanumeric UTF-8 byte with `_`. Empty keys are allowed. Escaped keys are decoded first; a UTF-8 BOM and JSON comments are supported. Duplicate keys, generated-name collisions, hash collisions, non-string values, and malformed input fail the build.
 
 The build automatically builds `ff.hash.build` from the same hash implementation as `ff.base.c` and generates `strings.h` in the project's `$(GeneratedFilesDir)`, which is already on its include path. Include that header to use `UINT64_C`-based `FF_ID_...` macros in either C or C++. Input files within one project must have distinct base names, excluding extensions. Headers regenerate when their input or generator changes, or when the output is missing.
 

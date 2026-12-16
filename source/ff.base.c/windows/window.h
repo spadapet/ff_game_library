@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../base/signal.h"
-#include "../base/string.h"
+#include "../base/string_view.h"
 
 typedef struct ff_window_message
 {

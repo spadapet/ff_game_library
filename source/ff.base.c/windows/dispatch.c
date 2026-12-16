@@ -2,6 +2,7 @@
 #include "base/arena.h"
 #include "base/array.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "windows/dispatch.h"
 
 #define FF_WM_FLUSH (WM_USER + 0)

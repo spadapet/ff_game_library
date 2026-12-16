@@ -1,7 +1,5 @@
 #pragma once
 
-#include "../base/string.h"
-
 // Recreates the device and rebuilds every live device child against it.
 //
 // When 'force' is false this only acts if something is actually wrong: a stale DXGI factory, an

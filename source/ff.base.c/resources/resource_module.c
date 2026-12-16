@@ -1,7 +1,9 @@
 #include "pch.h"
 #include "base/array.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/log.h"
+#include "base/string.h"
 #include "resources/resource_module.h"
 #include "resources/resources_internal.h"
 

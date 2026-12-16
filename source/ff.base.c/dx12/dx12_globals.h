@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../base/assert.h"
-#include "../base/string.h"
+#include "../base/string_view.h"
 
 typedef struct ff_dx12_queue ff_dx12_queue;
 typedef struct ff_dx12_mem_allocator ff_dx12_mem_allocator;

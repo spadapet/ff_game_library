@@ -1,7 +1,9 @@
 #pragma once
 
 #include "../base/span.h"
-#include "../base/string.h"
+#include "../base/string_view.h"
+
+typedef struct ff_arena ff_arena;
 
 typedef struct ff_file_map
 {

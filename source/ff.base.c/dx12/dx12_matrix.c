@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "dx12/dx12_matrix.h"
 
 static_assert(sizeof(ff_matrix) == 64, "ff_matrix size changed");

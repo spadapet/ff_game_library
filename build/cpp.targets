@@ -28,6 +28,8 @@
     </RemoveDuplicates>
     <Error Condition="'@(HashStringIds->Count())' != '@(_FfUniqueStringHeaders->Count())'"
            Text="HashStringIds inputs must have distinct file names." />
+    <Error Condition="'%(HashStringIds.Extension)' != '.json'"
+           Text="HashStringIds input '%(HashStringIds.Identity)' must have a .json extension." />
   </Target>
 
   <Target Name="FfGenerateStringIds" BeforeTargets="ClCompile" Condition="'@(HashStringIds)' != ''"

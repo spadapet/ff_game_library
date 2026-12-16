@@ -82,7 +82,7 @@
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
-    <HashStringIds Include="base\hash_test_ids.txt" />
+    <HashStringIds Include="base\hash_test_ids.json" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <!-- Tests load the same .cso files the sample does, from a shaders directory next to the test

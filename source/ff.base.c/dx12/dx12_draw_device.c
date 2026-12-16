@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/math.h"
 #include "dx12/dx12_commands.h"
 #include "dx12/dx12_descriptor_allocator.h"

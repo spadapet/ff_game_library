@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/string.h"
 #include "dx12/dx12_shader.h"
 
 static const ff_string_view s_shader_names[ff_dx12_shader_count] =

@@ -7,6 +7,7 @@
 #include "../source/ff.base.c/base/arena.h"
 #include "../source/ff.base.c/base/array.h"
 #include "../source/ff.base.c/base/assert.h"
+#include "../source/ff.base.c/base/assert_check.h"
 #include "../source/ff.base.c/base/hash.h"
 #include "../source/ff.base.c/base/log.h"
 #include "../source/ff.base.c/base/math.h"
@@ -16,6 +17,7 @@
 #include "../source/ff.base.c/base/span.h"
 #include "../source/ff.base.c/base/string.h"
 #include "../source/ff.base.c/base/string_builder.h"
+#include "../source/ff.base.c/base/string_view.h"
 #include "../source/ff.base.c/base/timer.h"
 
 #include "../source/ff.base.c/data/compression.h"
@@ -23,6 +25,7 @@
 #include "../source/ff.base.c/data/file.h"
 #include "../source/ff.base.c/data/idict.h"
 #include "../source/ff.base.c/data/json.h"
+#include "../source/ff.base.c/data/json_tokenizer.h"
 #include "../source/ff.base.c/data/png.h"
 #include "../source/ff.base.c/data/settings.h"
 #include "../source/ff.base.c/data/stream.h"

@@ -21,6 +21,7 @@
     <ClCompile Include="base\log.c" />
     <ClCompile Include="base\math.c" />
     <ClCompile Include="base\timer.c" />
+    <ClCompile Include="data\json_tokenizer.c" />
     <ClCompile Include="dx12\dx12_color.c" />
     <ClCompile Include="dx12\dx12_format.c" />
     <ClCompile Include="dx12\dx12_gpu_event.c" />
@@ -84,12 +85,14 @@
     <ClInclude Include="base\arena.h" />
     <ClInclude Include="base\array.h" />
     <ClInclude Include="base\assert.h" />
+    <ClInclude Include="base\assert_check.h" />
     <ClInclude Include="base\hash.h" />
     <ClInclude Include="base\log.h" />
     <ClInclude Include="base\math.h" />
     <ClInclude Include="base\point.h" />
     <ClInclude Include="base\rect.h" />
     <ClInclude Include="base\timer.h" />
+    <ClInclude Include="data\json_tokenizer.h" />
     <ClInclude Include="dx12\dx12_color.h" />
     <ClInclude Include="dx12\dx12_format.h" />
     <ClInclude Include="dx12\dx12_gpu_event.h" />
@@ -100,6 +103,7 @@
     <ClInclude Include="base\span.h" />
     <ClInclude Include="base\string.h" />
     <ClInclude Include="base\string_builder.h" />
+    <ClInclude Include="base\string_view.h" />
     <ClInclude Include="data\dict.h" />
     <ClInclude Include="data\file.h" />
     <ClInclude Include="data\idict.h" />

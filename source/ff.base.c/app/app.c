@@ -2,6 +2,7 @@
 #include "app/app.h"
 #include "base/arena.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/log.h"
 #include "base/string.h"
 #include "base/string_builder.h"

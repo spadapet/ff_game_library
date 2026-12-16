@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "base/arena.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/signal.h"
 #include "base/string.h"
 #include "data/dict.h"

@@ -197,6 +197,6 @@
     </ResourceCompile>
   </ItemGroup>
   <ItemGroup>
-    <HashStringIds Include="base\hash_test_ids.txt" />
+    <HashStringIds Include="base\hash_test_ids.json" />
   </ItemGroup>
 </Project>

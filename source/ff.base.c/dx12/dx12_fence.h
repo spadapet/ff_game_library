@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../base/string.h"
+#include "../base/string_view.h"
 
 typedef struct ff_dx12_fence
 {

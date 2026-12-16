@@ -1,0 +1,10 @@
+{
+  "foo": "First value",
+  "bar": "Second value",
+  "a-b-c": "Hyphenated key",
+  "menu\u002eplay": "Play",
+  "res:type": "Resource type",
+  " leading": "Leading space",
+  "": "Empty key",
+  "caf\u00e9": "Coffee"
+}

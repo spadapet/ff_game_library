@@ -1,8 +1,0 @@
-FOO foo
-BAR bar
-A_B_C a-b-c
-GREETING Hello World
-RES_TYPE res:type
-LEADING_SPACE  leading
-EMPTY 
-UTF8 café

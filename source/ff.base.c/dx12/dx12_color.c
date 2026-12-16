@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "dx12/dx12_color.h"
 
 static_assert(sizeof(ff_color) == 20, "ff_color size changed");

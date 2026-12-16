@@ -1,7 +1,6 @@
 #pragma once
 
 #include "../base/span.h"
-#include "../base/string.h"
 
 typedef struct ff_arena ff_arena;
 

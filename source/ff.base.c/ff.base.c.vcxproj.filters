@@ -179,17 +179,28 @@
     <ClCompile Include="app\app.c">
       <Filter>app</Filter>
     </ClCompile>
-    <ClCompile Include="base\timer.c" />
+    <ClCompile Include="base\timer.c">
+      <Filter>base</Filter>
+    </ClCompile>
+    <ClCompile Include="data\json_tokenizer.c">
+      <Filter>data</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
     <ClInclude Include="base\assert.h">
       <Filter>base</Filter>
     </ClInclude>
+    <ClInclude Include="base\assert_check.h">
+      <Filter>base</Filter>
+    </ClInclude>
     <ClInclude Include="base\log.h">
       <Filter>base</Filter>
     </ClInclude>
     <ClInclude Include="base\string.h">
+      <Filter>base</Filter>
+    </ClInclude>
+    <ClInclude Include="base\string_view.h">
       <Filter>base</Filter>
     </ClInclude>
     <ClInclude Include="base\arena.h">
@@ -369,7 +380,12 @@
     <ClInclude Include="app\app.h">
       <Filter>app</Filter>
     </ClInclude>
-    <ClInclude Include="base\timer.h" />
+    <ClInclude Include="base\timer.h">
+      <Filter>base</Filter>
+    </ClInclude>
+    <ClInclude Include="data\json_tokenizer.h">
+      <Filter>data</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="base">

@@ -486,6 +486,28 @@ namespace ff::test::base
             ff_arena_destroy(&arena);
         }
 
+        TEST_METHOD(set_hash_preserves_borrowed_value_during_compaction)
+        {
+            ff_arena_declare_stack(arena, 4096);
+            ff_dict dict{};
+            ff_dict_init(&dict, &arena);
+
+            ff_value first = ff_value_new_int32(1);
+            ff_value other = ff_value_new_int32(2);
+            ff_value duplicate = ff_value_new_int32(3);
+            ff_dict_add_hash(&dict, FF_ID_FOO, &first);
+            ff_dict_add_hash(&dict, FF_ID_BAR, &other);
+            ff_dict_add_hash(&dict, FF_ID_FOO, &duplicate);
+
+            ff_dict_set_hash(&dict, FF_ID_FOO, ff_dict_get_hash(&dict, FF_ID_FOO));
+            Assert::AreEqual((size_t)2, dict.count);
+            Assert::AreEqual(1, ff_dict_get_hash(&dict, FF_ID_FOO)->i32);
+            Assert::AreEqual(2, ff_dict_get_hash(&dict, FF_ID_BAR)->i32);
+            Assert::IsNull(ff_dict_get_next_hash(&dict, FF_ID_FOO, ff_dict_get_hash(&dict, FF_ID_FOO)));
+
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(add_keeps_duplicate_keys)
         {
             ff_arena arena{};

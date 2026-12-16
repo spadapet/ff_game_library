@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "base/arena.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/hash.h"
 #include "dx12/dx12_globals.h"
 #include "dx12/dx12_internal.h"

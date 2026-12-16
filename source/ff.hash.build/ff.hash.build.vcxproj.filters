@@ -3,5 +3,10 @@
   <ItemGroup>
 	<ClCompile Include="main.c" />
 	<ClCompile Include="..\ff.base.c\base\hash.c" />
+	<ClCompile Include="..\ff.base.c\data\json_tokenizer.c" />
+	<ClCompile Include="pch.c" />
+  </ItemGroup>
+  <ItemGroup>
+	<ClInclude Include="pch.h" />
   </ItemGroup>
 </Project>

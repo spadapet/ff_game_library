@@ -2,6 +2,7 @@
 #include "base/arena.h"
 #include "base/array.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/math.h"
 
 // The header is stored in the bytes immediately preceding the array data.

@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "dx12/dx12_mem_allocator.h"
 #include "dx12/dx12_mem_range.h"
 

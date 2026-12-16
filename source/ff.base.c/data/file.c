@@ -2,6 +2,7 @@
 #include "base/arena.h"
 #include "base/array.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/string.h"
 #include "base/string_builder.h"
 #include "data/file.h"

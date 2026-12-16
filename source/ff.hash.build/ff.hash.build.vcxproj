@@ -14,6 +14,13 @@
   <ItemGroup>
 	<ClCompile Include="main.c" />
 	<ClCompile Include="..\ff.base.c\base\hash.c" />
+	<ClCompile Include="..\ff.base.c\data\json_tokenizer.c" />
+	<ClCompile Include="pch.c">
+	  <PrecompiledHeader>Create</PrecompiledHeader>
+	</ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+	<ClInclude Include="pch.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemDefinitionGroup>

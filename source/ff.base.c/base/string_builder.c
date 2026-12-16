@@ -1,7 +1,9 @@
 #include "pch.h"
 #include "base/arena.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/math.h"
+#include "base/string.h"
 #include "base/string_builder.h"
 
 static_assert(sizeof(ff_string_builder) == 32, "ff_string_builder layout changed unexpectedly");

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "../base/arena.h"
-#include "../base/string.h"
+#include "../base/string_view.h"
 #include "resource_cache.h"
 
 typedef struct ff_resource_module

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../base/string.h"
+#include "../base/string_view.h"
 
 // Compiled shader blobs, loaded by name from .cso files next to the executable.
 //

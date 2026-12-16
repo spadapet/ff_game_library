@@ -1,6 +1,7 @@
 #include "pch.h"
 #include "base/arena.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/hash.h"
 #include "base/math.h"
 #include "data/dict.h"
@@ -112,8 +113,14 @@ void ff_dict_set(ff_dict* dict, ff_string_view key, const ff_value* value)
 
 void ff_dict_set_hash(ff_dict* dict, uint64_t key_hash, const ff_value* value)
 {
+    ff_value value_copy = { 0 };
+    if (value)
+    {
+        value_copy = *value;
+    }
+
     ff_dict_clear_hash(dict, key_hash);
-    ff_dict_add_hash(dict, key_hash, value);
+    ff_dict_add_hash(dict, key_hash, value ? &value_copy : NULL);
 }
 
 void ff_dict_add(ff_dict* dict, ff_string_view key, const ff_value* value)

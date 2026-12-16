@@ -1,6 +1,6 @@
 #pragma once
 
-#include "../base/string.h"
+#include "../base/string_view.h"
 #include "../data/idict.h"
 
 typedef struct ff_dict ff_dict;

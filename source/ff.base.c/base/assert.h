@@ -34,11 +34,6 @@ bool ff_internal_assert_core(const char* exp, const char* text, const char* file
 #define FF_ASSERT_HR_MSG_RET(exp, txt) { if(FAILED(exp)) { FF_ASSERT_MSG(false, txt); return; } }
 #define FF_ASSERT_HR_MSG_RET_VAL(exp, txt, val) { if(FAILED(exp)) { FF_ASSERT_MSG(false, txt); return (val); } }
 
-#define FF_CHECK_RET(exp) { if(!(exp)) return; }
-#define FF_CHECK_RET_VAL(exp, val) { if(!(exp)) return (val); }
-#define FF_CHECK_HR_RET(exp) { if(FAILED(exp)) return; }
-#define FF_CHECK_HR_RET_VAL(exp, val) { if(FAILED(exp)) return (val); }
-
 #define FF_DEBUG_FAIL() FF_ASSERT(false)
 #define FF_DEBUG_FAIL_RET() FF_ASSERT_RET(false)
 #define FF_DEBUG_FAIL_RET_VAL(val) FF_ASSERT_RET_VAL(false, val)

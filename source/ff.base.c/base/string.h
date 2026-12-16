@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../base/span.h"
+#include "../base/string_view.h"
 
 #ifdef __cplusplus
 #define FF_SVL_INIT(literal) { (literal), sizeof(literal) - 1 }
@@ -20,18 +21,6 @@
 #define FF_SV_FORMAT(sv) ((int)(sv).count), ((sv).data)
 
 typedef struct ff_arena ff_arena;
-
-typedef struct ff_string_view
-{
-    const char* data;
-    size_t count;
-} ff_string_view;
-
-typedef struct ff_wstring_view
-{
-    const wchar_t* data;
-    size_t count;
-} ff_wstring_view;
 
 ff_string_view ff_string_view_empty(void);
 ff_wstring_view ff_wstring_view_empty(void);

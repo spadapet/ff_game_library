@@ -1,4 +1,5 @@
 #include "pch.h"
+#include <float.h>
 
 namespace ff::test::data_persist
 {
@@ -107,6 +108,235 @@ namespace ff::test::data_persist
             return parse_value(value_text, arena, &value) &&
                 value.type == ff_value_type_string &&
                 view_equals(ff_value_as_string(&value), expected);
+        }
+
+        TEST_METHOD(tokenizer_returns_raw_string_tokens)
+        {
+            ff_json_tokenizer tokenizer{};
+            const ff_string_view text = FF_SVL("/*comment*/ { \"ID\": \"a\\n\", \"empty\": \"\" }");
+            ff_json_tokenizer_init(&tokenizer, text);
+
+            const ff_json_token_type types[] =
+            {
+                ff_json_token_type_open_curly, ff_json_token_type_string, ff_json_token_type_colon,
+                ff_json_token_type_string, ff_json_token_type_comma, ff_json_token_type_string,
+                ff_json_token_type_colon, ff_json_token_type_string, ff_json_token_type_close_curly,
+                ff_json_token_type_none,
+            };
+            const char* expected[] = { "{", "\"ID\"", ":", "\"a\\n\"", ",", "\"empty\"", ":", "\"\"", "}", "" };
+
+            for (size_t i = 0; i < _countof(types); i++)
+            {
+                const ff_json_token token = ff_json_tokenizer_next(&tokenizer);
+                Assert::AreEqual((int)types[i], (int)token.type);
+                Assert::IsTrue(view_equals(token.text, expected[i]));
+                Assert::AreEqual(i == 3, token.escaped);
+                Assert::IsTrue(token.text.data >= text.data && token.text.data <= text.data + text.count);
+            }
+        }
+
+        TEST_METHOD(tokenizer_rejects_malformed_strings)
+        {
+            const char invalid_utf8[] = { '"', (char)0xC0, (char)0x80, '"' };
+            const ff_string_view inputs[] = { FF_SVL("\"bad\\q\""), { invalid_utf8, sizeof(invalid_utf8) } };
+            for (ff_string_view input : inputs)
+            {
+                ff_json_tokenizer tokenizer{};
+                ff_json_tokenizer_init(&tokenizer, input);
+                Assert::AreEqual((int)ff_json_token_type_error, (int)ff_json_tokenizer_next(&tokenizer).type);
+            }
+
+            ff_json_tokenizer tokenizer{};
+            ff_json_tokenizer_init(&tokenizer, ff_string_view{});
+            Assert::AreEqual((int)ff_json_token_type_none, (int)ff_json_tokenizer_next(&tokenizer).type);
+        }
+
+        TEST_METHOD(token_values_decode_into_caller_storage)
+        {
+            ff_json_tokenizer tokenizer{};
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("true false \"plain\" \"A\\n\\u00e9\\ud83d\\ude00\\u0000\""));
+            ff_json_token token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsTrue(ff_json_token_get_bool(&token));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsFalse(ff_json_token_get_bool(&token));
+
+            token = ff_json_tokenizer_next(&tokenizer);
+            ff_string_view borrowed = ff_json_token_get_string(&token, nullptr, 0);
+            Assert::IsTrue(borrowed.data == token.text.data + 1);
+            Assert::IsTrue(view_equals(borrowed, "plain"));
+            char buffer[64];
+            memset(buffer, 0x5A, sizeof(buffer));
+            ff_string_view copied = ff_json_token_get_string(&token, buffer, sizeof(buffer));
+            Assert::IsTrue(copied.data == buffer);
+            Assert::IsTrue(view_equals(copied, "plain"));
+            Assert::AreEqual((int)'Z', (int)buffer[copied.count]);
+
+            token = ff_json_tokenizer_next(&tokenizer);
+            memset(buffer, 0x5A, sizeof(buffer));
+            ff_string_view decoded = ff_json_token_get_string(&token, buffer, sizeof(buffer));
+            const char expected[] = { 'A', '\n', (char)0xC3, (char)0xA9, (char)0xF0, (char)0x9F, (char)0x98, (char)0x80, '\0' };
+            Assert::IsTrue(decoded.data == buffer);
+            Assert::AreEqual(sizeof(expected), decoded.count);
+            Assert::AreEqual(0, memcmp(expected, decoded.data, sizeof(expected)));
+            Assert::AreEqual((int)'Z', (int)buffer[decoded.count]);
+
+            Assert::IsNull(ff_json_token_get_string(&token, nullptr, 0).data);
+            Assert::IsFalse(ff_json_token_get_bool(&token));
+            Assert::IsFalse(ff_json_token_get_bool(nullptr));
+        }
+
+        TEST_METHOD(token_string_validates_buffer_size)
+        {
+            ff_json_tokenizer tokenizer{};
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("\"abc\\n\" \"xyz\" \"\""));
+            ff_json_token token = ff_json_tokenizer_next(&tokenizer);
+            char buffer[8];
+            memset(buffer, 'Z', sizeof(buffer));
+
+            const size_t required = ff_json_token_get_buffer_size(&token);
+            Assert::AreEqual((size_t)5, required);
+            const size_t insufficient[] = { 0, 1, required - 1 };
+            for (size_t size : insufficient)
+            {
+                ff_string_view result = ff_json_token_get_string(&token, buffer, size);
+                Assert::IsNull(result.data);
+                Assert::AreEqual((size_t)0, result.count);
+                Assert::AreEqual(0, memcmp(buffer, "ZZZZZZZZ", sizeof(buffer)));
+            }
+
+            ff_string_view result = ff_json_token_get_string(&token, buffer, required);
+            Assert::IsTrue(result.data == buffer);
+            Assert::IsTrue(view_equals(result, "abc\n"));
+            Assert::AreEqual((int)'Z', (int)buffer[result.count]);
+
+            token = ff_json_tokenizer_next(&tokenizer);
+            const size_t plain_required = ff_json_token_get_buffer_size(&token);
+            Assert::AreEqual((size_t)0, plain_required);
+            result = ff_json_token_get_string(&token, nullptr, plain_required);
+            Assert::IsTrue(result.data == token.text.data + 1);
+            Assert::IsTrue(view_equals(result, "xyz"));
+            memset(buffer, 'Z', sizeof(buffer));
+            result = ff_json_token_get_string(&token, buffer, 2);
+            Assert::IsNull(result.data);
+            Assert::AreEqual(0, memcmp(buffer, "ZZZZZZZZ", sizeof(buffer)));
+            result = ff_json_token_get_string(&token, buffer, 3);
+            Assert::IsTrue(result.data == buffer);
+            Assert::IsTrue(view_equals(result, "xyz"));
+            Assert::AreEqual((int)'Z', (int)buffer[result.count]);
+
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::AreEqual((size_t)0, ff_json_token_get_buffer_size(&token));
+            result = ff_json_token_get_string(&token, buffer, 0);
+            Assert::IsTrue(result.data == buffer);
+            Assert::AreEqual((size_t)0, result.count);
+            result = ff_json_token_get_string(&token, nullptr, 0);
+            Assert::IsTrue(result.data == token.text.data + 1);
+            Assert::AreEqual((size_t)0, result.count);
+
+            Assert::AreEqual((size_t)0, ff_json_token_get_buffer_size(nullptr));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::AreEqual((size_t)0, ff_json_token_get_buffer_size(&token));
+        }
+
+        TEST_METHOD(token_integer_checks_syntax_and_range)
+        {
+            struct integer_case
+            {
+                const char* text;
+                int64_t expected;
+            };
+            const integer_case valid[] =
+            {
+                { "0", 0 },
+                { "-0", 0 },
+                { "9223372036854775807", INT64_MAX },
+                { "-9223372036854775808", INT64_MIN },
+            };
+            ff_json_tokenizer tokenizer{};
+            for (const integer_case& entry : valid)
+            {
+                ff_json_tokenizer_init(&tokenizer, ff_sz_view(entry.text));
+                const ff_json_token token = ff_json_tokenizer_next(&tokenizer);
+                int64_t value = 42;
+                Assert::IsTrue(ff_json_token_get_int(&token, &value));
+                Assert::AreEqual(entry.expected, value);
+            }
+
+            const char* invalid[] = { "1.0", "1e2", "9223372036854775808", "-9223372036854775809" };
+            for (const char* text : invalid)
+            {
+                ff_json_tokenizer_init(&tokenizer, ff_sz_view(text));
+                ff_json_token token = ff_json_tokenizer_next(&tokenizer);
+                int64_t value = 42;
+                Assert::IsFalse(ff_json_token_get_int(&token, &value));
+                Assert::AreEqual((int64_t)42, value);
+            }
+
+            int64_t value = 42;
+            Assert::IsFalse(ff_json_token_get_int(nullptr, &value));
+            Assert::AreEqual((int64_t)42, value);
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("true"));
+            ff_json_token token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsFalse(ff_json_token_get_int(&token, &value));
+            Assert::AreEqual((int64_t)42, value);
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("1"));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsFalse(ff_json_token_get_int(&token, nullptr));
+        }
+
+        TEST_METHOD(token_double_respects_bounds_and_numeric_locale)
+        {
+            scoped_comma_numeric_locale locale;
+            Assert::IsTrue(locale.active, L"No comma-decimal CRT locale is available");
+            const char source[] = { '1', '.', '2', '5', '9' };
+            ff_json_tokenizer tokenizer{};
+            ff_json_tokenizer_init(&tokenizer, ff_string_view{ source, 4 });
+            ff_json_token token = ff_json_tokenizer_next(&tokenizer);
+            const ff_json_token* const_token = &token;
+            double value = 42;
+            Assert::IsTrue(ff_json_token_get_double(const_token, &value));
+            Assert::AreEqual(1.25, value);
+
+            const std::string long_number = "1." + std::string(600, '0') + "1";
+            ff_json_tokenizer_init(&tokenizer, ff_string_view{ long_number.data(), long_number.size() });
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsTrue(ff_json_token_get_double(&token, &value));
+            Assert::AreEqual(1.0, value);
+
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("-1.25e+2"));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsTrue(ff_json_token_get_double(&token, &value));
+            Assert::AreEqual(-125.0, value);
+
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("1.7976931348623157e308"));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsTrue(ff_json_token_get_double(&token, &value));
+            Assert::AreEqual(DBL_MAX, value);
+
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("1e-400"));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsTrue(ff_json_token_get_double(&token, &value));
+            Assert::AreEqual(0.0, value);
+
+            const char* overflow[] = { "1e400", "-1e400" };
+            for (const char* text : overflow)
+            {
+                ff_json_tokenizer_init(&tokenizer, ff_sz_view(text));
+                token = ff_json_tokenizer_next(&tokenizer);
+                value = 42;
+                Assert::IsFalse(ff_json_token_get_double(&token, &value));
+                Assert::AreEqual(42.0, value);
+            }
+
+            Assert::IsFalse(ff_json_token_get_double(nullptr, &value));
+            Assert::AreEqual(42.0, value);
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("true"));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsFalse(ff_json_token_get_double(&token, &value));
+            Assert::AreEqual(42.0, value);
+            ff_json_tokenizer_init(&tokenizer, FF_SVL("1"));
+            token = ff_json_tokenizer_next(&tokenizer);
+            Assert::IsFalse(ff_json_token_get_double(&token, nullptr));
         }
 
         TEST_METHOD(failed_parse_rewinds_storage_and_clears_partial_output)

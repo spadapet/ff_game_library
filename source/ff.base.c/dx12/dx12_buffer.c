@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "base/assert.h"
+#include "base/assert_check.h"
 #include "base/hash.h"
 #include "base/math.h"
 #include "base/string.h"
