@@ -30,6 +30,7 @@
     <Project Path="vendor/ff.vendor.zlib.vcxproj" Id="d9b0464d-0e8c-48f0-98c8-fbd8bef12bdc" />
   </Folder>
   <Project Path="source/ff.base.c/ff.base.c.vcxproj" Id="9acbc255-a76a-495d-9d2f-e6f39d8d3312" />
+  <Project Path="source/ff.hash.build/ff.hash.build.vcxproj" Id="f1b22cd7-59d7-46e8-ac90-2076606a52bf" />
   <Project Path="test/ff.test.c/ff.test.c.vcxproj" Id="d820b715-1edd-45ed-8000-068ea989d559" />
   <Project Path="test/ff.test.unit.c/ff.test.unit.c.vcxproj" Id="59fc162a-acf0-491a-8f0f-771d9a9a2158" />
 </Solution>

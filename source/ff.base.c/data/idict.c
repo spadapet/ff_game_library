@@ -415,10 +415,6 @@ void ff_idict_init(ff_idict* dict, ff_arena* arena, const ff_dict* source)
     dict->data = data;
 }
 
-// Defined in dict.c and deliberately kept out of dict.h. The keys in a block are already hashes, so
-// rebuilding needs to add by hash, but no caller outside this file has a reason to bypass hashing.
-void internal_ff_dict_add_hash(ff_dict* dict, uint64_t key_hash, const ff_value* value);
-
 static ff_value convert_ivalue_to_value(const ff_ivalue* value, const ff_idict* parent_dict, ff_arena* arena, bool copy_payloads);
 
 static void build_dict_from_idict(ff_dict* dict, ff_arena* arena, const ff_idict* source, bool copy_payloads)
@@ -435,7 +431,7 @@ static void build_dict_from_idict(ff_dict* dict, ff_arena* arena, const ff_idict
     for (size_t i = 0; i < count; i++)
     {
         ff_value value = convert_ivalue_to_value(values + i, source, arena, copy_payloads);
-        internal_ff_dict_add_hash(dict, keys[i], &value);
+        ff_dict_add_hash(dict, keys[i], &value);
     }
 }
 
@@ -568,11 +564,15 @@ static size_t get_idict_key_lower_bound(const uint64_t* keys, size_t count, uint
 
 const ff_ivalue* ff_idict_get(const ff_idict* dict, ff_string_view key)
 {
+    return ff_idict_get_hash(dict, ff_hash_string(key));
+}
+
+const ff_ivalue* ff_idict_get_hash(const ff_idict* dict, uint64_t key_hash)
+{
     size_t count = get_idict_entry_count(dict);
     FF_CHECK_RET_VAL(count, NULL);
 
     const uint64_t* keys = get_idict_keys(dict);
-    uint64_t key_hash = ff_hash_string(key);
     size_t index = get_idict_key_lower_bound(keys, count, key_hash);
 
     return (index < count && keys[index] == key_hash) ? get_idict_values(dict) + index : NULL;
@@ -580,7 +580,12 @@ const ff_ivalue* ff_idict_get(const ff_idict* dict, ff_string_view key)
 
 const ff_ivalue* ff_idict_get_next(const ff_idict* dict, ff_string_view key, const ff_ivalue* prev_value)
 {
-    FF_CHECK_RET_VAL(prev_value, ff_idict_get(dict, key));
+    return ff_idict_get_next_hash(dict, ff_hash_string(key), prev_value);
+}
+
+const ff_ivalue* ff_idict_get_next_hash(const ff_idict* dict, uint64_t key_hash, const ff_ivalue* prev_value)
+{
+    FF_CHECK_RET_VAL(prev_value, ff_idict_get_hash(dict, key_hash));
 
     size_t count = get_idict_entry_count(dict);
     const ff_ivalue* values = get_idict_values(dict);
@@ -588,7 +593,7 @@ const ff_ivalue* ff_idict_get_next(const ff_idict* dict, ff_string_view key, con
 
     FF_ASSERT_RET_VAL(next <= count, NULL);
 
-    return (next < count && get_idict_keys(dict)[next] == ff_hash_string(key)) ? values + next : NULL;
+    return (next < count && get_idict_keys(dict)[next] == key_hash) ? values + next : NULL;
 }
 
 // Padded to FF_IDICT_MAX_ALIGN so the data lands where it must, leaving room to map it in place.

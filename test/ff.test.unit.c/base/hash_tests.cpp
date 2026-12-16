@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "hash_test_ids.h"
 
 // Tests for ff_hash_bytes / ff_hash_string / ff_hash_data (a streaming wyhash variant).
 // Coverage:
@@ -73,6 +74,18 @@ namespace ff::test::base
         {
             const char text[] = "dictionary key";
             Assert::AreEqual<uint64_t>(ff_hash_bytes(text, sizeof(text) - 1), ff_hash_string(FF_SVL("dictionary key")));
+        }
+
+        TEST_METHOD(generated_ids_match_runtime_hashes)
+        {
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("foo")), FF_ID_FOO);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("bar")), FF_ID_BAR);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("a-b-c")), FF_ID_A_B_C);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("Hello World")), FF_ID_GREETING);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("res:type")), FF_ID_RES_TYPE);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL(" leading")), FF_ID_LEADING_SPACE);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("")), FF_ID_EMPTY);
+            Assert::AreEqual<uint64_t>(ff_hash_string(FF_SVL("caf\xc3\xa9")), FF_ID_UTF8);
         }
 
         TEST_METHOD(hash_wstring_matches_hash_bytes)

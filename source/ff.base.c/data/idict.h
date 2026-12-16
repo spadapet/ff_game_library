@@ -53,7 +53,9 @@ typedef struct ff_ivalue_span
 void ff_idict_init(ff_idict* dict, ff_arena* arena, const ff_dict* source);
 
 const ff_ivalue* ff_idict_get(const ff_idict* dict, ff_string_view key);
+const ff_ivalue* ff_idict_get_hash(const ff_idict* dict, uint64_t key_hash);
 const ff_ivalue* ff_idict_get_next(const ff_idict* dict, ff_string_view key, const ff_ivalue* prev_value);
+const ff_ivalue* ff_idict_get_next_hash(const ff_idict* dict, uint64_t key_hash, const ff_ivalue* prev_value);
 ff_span ff_idict_save(const ff_idict* dict, ff_arena* arena);
 bool ff_idict_load(ff_idict* dict, ff_span saved, bool validate_values, bool validate_hash);
 

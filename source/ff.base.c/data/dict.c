@@ -28,8 +28,9 @@ static void internal_ff_dict_reserve(ff_dict* dict, size_t new_capacity)
     dict->capacity = new_capacity;
 }
 
-void internal_ff_dict_add_hash(ff_dict* dict, uint64_t key_hash, const ff_value* value)
+void ff_dict_add_hash(ff_dict* dict, uint64_t key_hash, const ff_value* value)
 {
+    FF_CHECK_RET(value);
     ff_value value_copy = *value;
 
     if (dict->count == dict->capacity)
@@ -42,7 +43,7 @@ void internal_ff_dict_add_hash(ff_dict* dict, uint64_t key_hash, const ff_value*
     dict->count++;
 }
 
-static size_t internal_ff_dict_clear_hash(ff_dict* dict, uint64_t key_hash)
+bool ff_dict_clear_hash(ff_dict* dict, uint64_t key_hash)
 {
     uint64_t* keys = dict->keys;
     ff_value* values = internal_ff_dict_values(dict);
@@ -63,7 +64,7 @@ static size_t internal_ff_dict_clear_hash(ff_dict* dict, uint64_t key_hash)
     }
 
     dict->count -= removed_count;
-    return removed_count;
+    return removed_count != 0;
 }
 
 void ff_dict_init(ff_dict* dict, ff_arena* arena)
@@ -106,35 +107,40 @@ void ff_dict_init_copy(ff_dict* dict, ff_arena* arena, const ff_dict* other)
 
 void ff_dict_set(ff_dict* dict, ff_string_view key, const ff_value* value)
 {
-    uint64_t key_hash = ff_hash_string(key);
-    ff_value value_copy = value ? *value : (ff_value){ 0 };
-    internal_ff_dict_clear_hash(dict, key_hash);
+    ff_dict_set_hash(dict, ff_hash_string(key), value);
+}
 
-    if (value)
-    {
-        internal_ff_dict_add_hash(dict, key_hash, &value_copy);
-    }
+void ff_dict_set_hash(ff_dict* dict, uint64_t key_hash, const ff_value* value)
+{
+    ff_dict_clear_hash(dict, key_hash);
+    ff_dict_add_hash(dict, key_hash, value);
 }
 
 void ff_dict_add(ff_dict* dict, ff_string_view key, const ff_value* value)
 {
-    if (value)
-    {
-        internal_ff_dict_add_hash(dict, ff_hash_string(key), value);
-    }
+    ff_dict_add_hash(dict, ff_hash_string(key), value);
 }
 
 ff_value* ff_dict_get(const ff_dict* dict, ff_string_view key)
 {
-    return ff_dict_get_next(dict, key, NULL);
+    return ff_dict_get_hash(dict, ff_hash_string(key));
+}
+
+ff_value* ff_dict_get_hash(const ff_dict* dict, uint64_t key_hash)
+{
+    return ff_dict_get_next_hash(dict, key_hash, NULL);
+}
+
+ff_value* ff_dict_get_next(const ff_dict* dict, ff_string_view key, const ff_value* prev_value)
+{
+    return ff_dict_get_next_hash(dict, ff_hash_string(key), prev_value);
 }
 
 // Entries are searched oldest first, so a key that was added more than once finds the one added
 // first. This deliberately does not match the JSON convention of the last value winning; keys are
 // simply seen in the order they were added.
-ff_value* ff_dict_get_next(const ff_dict* dict, ff_string_view key, const ff_value* prev_value)
+ff_value* ff_dict_get_next_hash(const ff_dict* dict, uint64_t key_hash, const ff_value* prev_value)
 {
-    uint64_t key_hash = ff_hash_string(key);
     const uint64_t* keys = dict->keys;
     ff_value* values = internal_ff_dict_values(dict);
     size_t index = prev_value ? (size_t)(prev_value - values) + 1 : 0;
@@ -152,7 +158,7 @@ ff_value* ff_dict_get_next(const ff_dict* dict, ff_string_view key, const ff_val
 
 bool ff_dict_clear(ff_dict* dict, ff_string_view key)
 {
-    return internal_ff_dict_clear_hash(dict, ff_hash_string(key)) != 0;
+    return ff_dict_clear_hash(dict, ff_hash_string(key));
 }
 
 void ff_dict_reset(ff_dict* dict)

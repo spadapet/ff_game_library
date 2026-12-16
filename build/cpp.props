@@ -42,6 +42,9 @@
     <AvailableItemName Include="ResJson">
       <Targets>ResJsonPrepareForBuild;ResJsonBuild;ResJsonBuildCombined</Targets>
     </AvailableItemName>
+    <AvailableItemName Include="HashStringIds">
+      <Targets>FfGenerateStringIds</Targets>
+    </AvailableItemName>
   </ItemGroup>
 
   <!-- Debug-only properties, possibly used by Cpp.props -->

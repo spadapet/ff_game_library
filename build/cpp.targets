@@ -12,7 +12,29 @@
          platform toolset props have run. WindowsSdkVerBinPath is not defined by this toolset, so
          the path is composed from the SDK root and the resolved version. -->
     <FxcPath Condition=" '$(FxcPath)' == '' ">$(WindowsSdkDir)bin\$(TargetUniversalCRTVersion)\x64\fxc.exe</FxcPath>
+    <FfHashBuildExe>$(ConfigOutRoot)ff.hash.build\bin\ff.hash.build.exe</FfHashBuildExe>
   </PropertyGroup>
+
+  <ItemGroup Condition="'@(HashStringIds)' != ''">
+    <ProjectReference Include="$(FFRoot)source\ff.hash.build\ff.hash.build.vcxproj">
+      <Project>{F1B22CD7-59D7-46E8-AC90-2076606A52BF}</Project>
+      <LinkLibraryDependencies>false</LinkLibraryDependencies>
+    </ProjectReference>
+  </ItemGroup>
+
+  <Target Name="FfValidateStringIds" BeforeTargets="FfGenerateStringIds" Condition="'@(HashStringIds)' != ''">
+    <RemoveDuplicates Inputs="@(HashStringIds->'%(Filename).h')">
+      <Output TaskParameter="Filtered" ItemName="_FfUniqueStringHeaders" />
+    </RemoveDuplicates>
+    <Error Condition="'@(HashStringIds->Count())' != '@(_FfUniqueStringHeaders->Count())'"
+           Text="HashStringIds inputs must have distinct file names." />
+  </Target>
+
+  <Target Name="FfGenerateStringIds" BeforeTargets="ClCompile" Condition="'@(HashStringIds)' != ''"
+          Inputs="%(HashStringIds.FullPath);$(FfHashBuildExe)" Outputs="$(GeneratedFilesDir)%(HashStringIds.Filename).h">
+    <MakeDir Directories="$(GeneratedFilesDir)" />
+    <Exec Command="&quot;$(FfHashBuildExe)&quot; &quot;%(HashStringIds.FullPath)&quot; &quot;$(GeneratedFilesDir)%(HashStringIds.Filename).h&quot;" />
+  </Target>
 
   <ItemGroup>
     <ResJson Update="@(ResJson)">

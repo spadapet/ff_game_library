@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "hash_test_ids.h"
 
 // The dict derives its values pointer instead of storing it, so tests derive it the same way.
 static ff_value* values_of(const ff_dict& dict)
@@ -439,6 +440,48 @@ namespace ff::test::base
             ff_dict_init(&dict, &arena);
 
             Assert::IsNull(ff_dict_get(&dict, FF_SVL("missing")));
+
+            ff_arena_destroy(&arena);
+        }
+
+        TEST_METHOD(hash_keys_interoperate_with_string_keys)
+        {
+            ff_arena_declare_stack(arena, 4096);
+            ff_dict dict{};
+            ff_dict_init(&dict, &arena);
+
+            ff_value one = ff_value_new_int32(1);
+            ff_value two = ff_value_new_int32(2);
+            ff_value other = ff_value_new_int32(3);
+            ff_dict_add_hash(&dict, FF_ID_FOO, &one);
+            ff_dict_add(&dict, FF_SVL("bar"), &other);
+            ff_dict_add(&dict, FF_SVL("foo"), &two);
+            ff_dict_add_hash(&dict, FF_ID_FOO, nullptr);
+            Assert::AreEqual((size_t)3, dict.count);
+
+            ff_value* first = ff_dict_get(&dict, FF_SVL("foo"));
+            Assert::IsNotNull(first);
+            Assert::AreEqual(1, first->i32);
+            Assert::IsTrue(first == ff_dict_get_hash(&dict, FF_ID_FOO));
+            Assert::IsTrue(first == ff_dict_get_next_hash(&dict, FF_ID_FOO, nullptr));
+            ff_value* second = ff_dict_get_next_hash(&dict, FF_ID_FOO, first);
+            Assert::IsNotNull(second);
+            Assert::AreEqual(2, second->i32);
+            Assert::IsNull(ff_dict_get_next_hash(&dict, FF_ID_FOO, second));
+            Assert::IsNull(ff_dict_get_hash(&dict, 0));
+
+            ff_dict_set_hash(&dict, FF_ID_FOO, second);
+            Assert::AreEqual((size_t)2, dict.count);
+            Assert::AreEqual(2, ff_dict_get(&dict, FF_SVL("foo"))->i32);
+            Assert::AreEqual(3, ff_dict_get_hash(&dict, FF_ID_BAR)->i32);
+            ff_dict_set_hash(&dict, 0, &one);
+            Assert::AreEqual(1, ff_dict_get_hash(&dict, 0)->i32);
+            ff_dict_add_hash(&dict, FF_ID_BAR, &one);
+            Assert::IsTrue(ff_dict_clear_hash(&dict, FF_ID_BAR));
+            Assert::IsFalse(ff_dict_clear_hash(&dict, FF_ID_BAR));
+            ff_dict_set_hash(&dict, FF_ID_FOO, nullptr);
+            Assert::IsNull(ff_dict_get(&dict, FF_SVL("foo")));
+            Assert::AreEqual((size_t)1, dict.count);
 
             ff_arena_destroy(&arena);
         }

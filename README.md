@@ -14,6 +14,20 @@ git clone --recursive https://github.com/spadapet/ff_game_library.git
     * __/r__ is only needed the first build to restore packages.
 2) The __out__ directory now contains everything that was built.
 
+## Generated string IDs
+
+Add a UTF-8 text file to a repository C or C++ project as a `HashStringIds` item:
+
+```xml
+<HashStringIds Include="assets\strings.txt" />
+```
+
+Each nonempty line contains an uppercase ID (`A`–`Z`, `0`–`9`, `_`, starting with a letter), one separating space, and the exact string to hash. For example, `RES_TYPE res:type` emits `FF_ID_RES_TYPE`; any spaces after the separator belong to the string. Empty strings are allowed. A UTF-8 BOM and CRLF or LF line endings are supported. Duplicate IDs, malformed input, and distinct strings with the same hash fail the build.
+
+The build automatically builds `ff.hash.build` from the same hash implementation as `ff.base.c` and generates `strings.h` in the project's `$(GeneratedFilesDir)`, which is already on its include path. Include that header to use `UINT64_C`-based `FF_ID_...` macros in either C or C++. Input files within one project must have distinct base names, excluding extensions. Headers regenerate when their input or generator changes, or when the output is missing.
+
+For dictionary keys, use the `_hash` variants such as `ff_dict_set_hash` and `ff_idict_get_hash` to pass generated IDs without hashing at runtime. String-key and hash-key operations interoperate; both use the same 64-bit key hashes. Dictionaries store only hashes, so strings with the same hash are treated as the same key.
+
 ## ff.base.c arena ownership
 Instance-bucket, DX12-heap, CPU/static-buffer, palette-data, and resource-cache initializers take `storage_arena` directly. A non-null arena is borrowed: it must outlive the object and its returned data, and must not be reset or rewound while that data is live. Destruction does not reclaim borrowed allocations. Passing null selects standalone owned-arena storage backed by the process heap. GPU-only buffers need no CPU-storage arena. Fence-value initialization also takes a nullable arena, but null selects inline-only storage rather than creating an owned arena.
 

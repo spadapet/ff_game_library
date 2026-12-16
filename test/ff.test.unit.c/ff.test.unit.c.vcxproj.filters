@@ -196,4 +196,7 @@
       <Filter>res</Filter>
     </ResourceCompile>
   </ItemGroup>
+  <ItemGroup>
+    <HashStringIds Include="base\hash_test_ids.txt" />
+  </ItemGroup>
 </Project>

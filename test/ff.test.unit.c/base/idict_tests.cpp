@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "hash_test_ids.h"
 // Every block begins with its own entry count and byte size. Neither is part of the public API, so
 // tests read them out of the block the same way the implementation does.
 static constexpr size_t block_header_size = 8;
@@ -259,6 +260,58 @@ namespace ff::test::base
             ff_idict_init(&dict, &arena, &source);
 
             Assert::IsNull(ff_idict_get(&dict, FF_SVL("missing")));
+
+            ff_arena_destroy(&arena);
+        }
+
+        TEST_METHOD(hash_keys_interoperate_after_serialization)
+        {
+            ff_arena_declare_stack(arena, 4096);
+            ff_idict empty{};
+            Assert::IsNull(ff_idict_get_hash(&empty, FF_ID_FOO));
+            Assert::IsNull(ff_idict_get_next_hash(&empty, FF_ID_FOO, nullptr));
+
+            ff_dict source{};
+            ff_dict_init(&source, &arena);
+            ff_value one = ff_value_new_int32(1);
+            ff_value two = ff_value_new_int32(2);
+            ff_dict_add_hash(&source, FF_ID_FOO, &one);
+            ff_dict_add(&source, FF_SVL("foo"), &two);
+
+            ff_idict small_dict{};
+            ff_idict_init(&small_dict, &arena, &source);
+            Assert::AreEqual(1, ff_idict_get_hash(&small_dict, FF_ID_FOO)->i32);
+            Assert::IsNull(ff_idict_get_hash(&small_dict, FF_ID_BAR));
+
+            for (uint64_t i = 0; i < 20; i++)
+            {
+                ff_value value = ff_value_new_int32((int32_t)i);
+                ff_dict_add_hash(&source, i, &value);
+            }
+
+            ff_idict built{};
+            ff_idict_init(&built, &arena, &source);
+            ff_span saved = ff_idict_save(&built, &arena);
+            ff_idict dict{};
+            Assert::IsTrue(ff_idict_load(&dict, saved, true, true));
+            const ff_ivalue* first = ff_idict_get_hash(&dict, FF_ID_FOO);
+            Assert::IsNotNull(first);
+            Assert::AreEqual(1, first->i32);
+            Assert::IsTrue(first == ff_idict_get(&dict, FF_SVL("foo")));
+            Assert::IsTrue(first == ff_idict_get_next_hash(&dict, FF_ID_FOO, nullptr));
+            const ff_ivalue* second = ff_idict_get_next_hash(&dict, FF_ID_FOO, first);
+            Assert::IsNotNull(second);
+            Assert::AreEqual(2, second->i32);
+            Assert::IsNull(ff_idict_get_next_hash(&dict, FF_ID_FOO, second));
+            Assert::IsNull(ff_idict_get_hash(&dict, FF_ID_BAR));
+            Assert::AreEqual(0, ff_idict_get_hash(&dict, 0)->i32);
+            Assert::AreEqual(19, ff_idict_get_hash(&dict, 19)->i32);
+
+            ff_dict restored{};
+            ff_dict_init_from_idict(&restored, &arena, &dict);
+            Assert::AreEqual(1, ff_dict_get(&restored, FF_SVL("foo"))->i32);
+            Assert::AreEqual(2, ff_dict_get_next_hash(&restored, FF_ID_FOO, ff_dict_get_hash(&restored, FF_ID_FOO))->i32);
+            Assert::AreEqual(19, ff_dict_get_hash(&restored, 19)->i32);
 
             ff_arena_destroy(&arena);
         }

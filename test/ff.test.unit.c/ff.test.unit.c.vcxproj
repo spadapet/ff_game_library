@@ -81,6 +81,9 @@
       <Project>{9acbc255-a76a-495d-9d2f-e6f39d8d3312}</Project>
     </ProjectReference>
   </ItemGroup>
+  <ItemGroup>
+    <HashStringIds Include="base\hash_test_ids.txt" />
+  </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <!-- Tests load the same .cso files the sample does, from a shaders directory next to the test
        binary. See the matching target in ff.test.c. -->
