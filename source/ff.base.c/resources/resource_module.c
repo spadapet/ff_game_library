@@ -7,10 +7,11 @@
 #include "resources/resource_module.h"
 #include "resources/resources_internal.h"
 
-bool ff_resource_module_init(ff_resource_module* module, ff_string_view name)
+bool ff_resource_module_init(ff_resource_module* module, ff_arena* storage_arena, ff_string_view name)
 {
     FF_ASSERT_RET_VAL(module, false);
     *module = (ff_resource_module){ 0 };
+    FF_ASSERT_RET_VAL(storage_arena, false);
 
     if (!internal_ff_resource_module_name_valid(name))
     {
@@ -18,9 +19,9 @@ bool ff_resource_module_init(ff_resource_module* module, ff_string_view name)
         return false;
     }
 
-    ff_arena_init_heap_global(&module->arena, 0);
-    module->name = ff_string_copy(name, &module->arena);
-    module->caches = ff_array_init(ff_resource_cache*, &module->arena);
+    module->storage_arena = storage_arena;
+    module->name = ff_string_copy(name, storage_arena);
+    module->caches = ff_array_init(ff_resource_cache*, storage_arena);
     module->initialized = true;
     return true;
 }
@@ -35,7 +36,6 @@ void ff_resource_module_destroy(ff_resource_module* module)
         ff_resource_cache_destroy(module->caches[i]);
     }
 
-    ff_arena_destroy(&module->arena);
     *module = (ff_resource_module){ 0 };
 }
 
@@ -54,11 +54,11 @@ static bool can_add_cache(const ff_resource_module* module)
 bool ff_resource_module_add_directory(ff_resource_module* module, ff_string_view path)
 {
     FF_CHECK_RET_VAL(can_add_cache(module), false);
-    const ff_arena_marker marker = ff_arena_mark(&module->arena);
-    ff_resource_cache* cache = ff_arena_alloc_type(&module->arena, ff_resource_cache, 1);
-    if (!ff_resource_cache_init_directory(cache, &module->arena, path))
+    const ff_arena_marker marker = ff_arena_mark(module->storage_arena);
+    ff_resource_cache* cache = ff_arena_alloc_type(module->storage_arena, ff_resource_cache, 1);
+    if (!ff_resource_cache_init_directory(cache, module->storage_arena, path))
     {
-        ff_arena_rewind(&module->arena, marker);
+        ff_arena_rewind(module->storage_arena, marker);
         return false;
     }
 
@@ -69,11 +69,11 @@ bool ff_resource_module_add_directory(ff_resource_module* module, ff_string_view
 bool ff_resource_module_add_pack_file(ff_resource_module* module, ff_string_view path)
 {
     FF_CHECK_RET_VAL(can_add_cache(module), false);
-    const ff_arena_marker marker = ff_arena_mark(&module->arena);
-    ff_resource_cache* cache = ff_arena_alloc_type(&module->arena, ff_resource_cache, 1);
-    if (!ff_resource_cache_init_pack_file(cache, &module->arena, path))
+    const ff_arena_marker marker = ff_arena_mark(module->storage_arena);
+    ff_resource_cache* cache = ff_arena_alloc_type(module->storage_arena, ff_resource_cache, 1);
+    if (!ff_resource_cache_init_pack_file(cache, module->storage_arena, path))
     {
-        ff_arena_rewind(&module->arena, marker);
+        ff_arena_rewind(module->storage_arena, marker);
         return false;
     }
 
@@ -84,11 +84,11 @@ bool ff_resource_module_add_pack_file(ff_resource_module* module, ff_string_view
 bool ff_resource_module_add_pack_data(ff_resource_module* module, ff_span saved)
 {
     FF_CHECK_RET_VAL(can_add_cache(module), false);
-    const ff_arena_marker marker = ff_arena_mark(&module->arena);
-    ff_resource_cache* cache = ff_arena_alloc_type(&module->arena, ff_resource_cache, 1);
-    if (!ff_resource_cache_init_pack_data(cache, &module->arena, saved))
+    const ff_arena_marker marker = ff_arena_mark(module->storage_arena);
+    ff_resource_cache* cache = ff_arena_alloc_type(module->storage_arena, ff_resource_cache, 1);
+    if (!ff_resource_cache_init_pack_data(cache, module->storage_arena, saved))
     {
-        ff_arena_rewind(&module->arena, marker);
+        ff_arena_rewind(module->storage_arena, marker);
         return false;
     }
 

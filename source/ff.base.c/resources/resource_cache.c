@@ -50,7 +50,7 @@ bool internal_ff_resource_path_valid(ff_string_view path)
     return true;
 }
 
-ff_string_view internal_ff_resource_normalize_path(ff_string_view path, ff_arena* arena)
+static ff_string_view normalize_path(ff_string_view path, ff_arena* arena)
 {
     ff_string_view copy = ff_string_copy(path, arena);
     char* data = (char*)copy.data;
@@ -316,7 +316,7 @@ ff_resource_data ff_resource_cache_get(ff_resource_cache* cache, ff_string_view 
     }
 
     ff_arena_declare_stack(scratch, 512);
-    const ff_string_view normalized = internal_ff_resource_normalize_path(name, &scratch);
+    const ff_string_view normalized = normalize_path(name, &scratch);
     ff_resource_data result = { .status = ff_resource_status_not_found };
 
     if (cache->type == ff_resource_cache_type_directory)

@@ -6,14 +6,14 @@ static ff_resource_module s_game_resources;
 
 static void destroy_resources(void)
 {
-    ff_resources_global_destroy();
     ff_resource_module_destroy(&s_game_resources);
+    ff_resources_global_destroy();
 }
 
 static bool init_resources(void)
 {
     FF_CHECK_RET_VAL(ff_resources_global_init(), false);
-    if (!ff_resource_module_init(&s_game_resources, FF_SVL("game")))
+    if (!ff_resource_module_init(&s_game_resources, ff_resources_global()->storage_arena, FF_SVL("game")))
     {
         destroy_resources();
         return false;

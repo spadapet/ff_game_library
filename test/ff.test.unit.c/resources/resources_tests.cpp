@@ -29,7 +29,13 @@ namespace ff::test::resources
 
     struct scoped_module
     {
+        scoped_arena storage;
         ff_resource_module value{};
+
+        bool init(ff_string_view name)
+        {
+            return ff_resource_module_init(&this->value, &this->storage.value, name);
+        }
 
         ~scoped_module()
         {
@@ -39,17 +45,33 @@ namespace ff::test::resources
 
     struct scoped_registry
     {
+        scoped_arena storage;
         ff_resources value{};
 
         scoped_registry()
         {
-            ff_resources_init(&this->value);
+            ff_resources_init(&this->value, &this->storage.value);
+        }
+
+        explicit scoped_registry(ff_arena* storage_arena)
+        {
+            ff_resources_init(&this->value, storage_arena);
         }
 
         ~scoped_registry()
         {
             ff_resources_destroy(&this->value);
         }
+    };
+
+    struct scoped_assert_listener
+    {
+        ff_assert_listener_func previous;
+
+        scoped_assert_listener() : previous(ff_assert_listener(&scoped_assert_listener::handle)) {}
+        ~scoped_assert_listener() { ff_assert_listener(this->previous); }
+
+        static bool handle(const char*, const char*, const char*, unsigned int) { return true; }
     };
 
     struct scoped_stream
@@ -381,17 +403,43 @@ namespace ff::test::resources
             scoped_directory directory;
             scoped_arena source;
             scoped_module module;
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("rollback")));
+            Assert::IsTrue(module.init(FF_SVL("rollback")));
             Assert::IsTrue(ff_resource_module_add_pack_data(&module.value, make_test_pack(&source.value)));
-            const ff_arena_marker marker = ff_arena_mark(&module.value.arena);
+            const ff_arena_marker marker = ff_arena_mark(&module.storage.value);
             Assert::IsFalse(ff_resource_module_add_pack_file(&module.value, directory.path(FF_SVL("missing.pack"))));
-            Assert::IsTrue(marker == ff_arena_mark(&module.value.arena));
+            Assert::IsTrue(marker == ff_arena_mark(&module.storage.value));
             Assert::IsFalse(ff_resource_module_add_directory(&module.value, directory.path(FF_SVL("missing"))));
-            Assert::IsTrue(marker == ff_arena_mark(&module.value.arena));
+            Assert::IsTrue(marker == ff_arena_mark(&module.storage.value));
             Assert::IsFalse(ff_resource_module_add_pack_data(&module.value, ff_span_empty()));
-            Assert::IsTrue(marker == ff_arena_mark(&module.value.arena));
+            Assert::IsTrue(marker == ff_arena_mark(&module.storage.value));
             Assert::AreEqual((size_t)1, ff_array_count(module.value.caches));
             assert_text(ff_resource_module_get(&module.value, FF_SVL("nested/file.bin")), FF_SVL("nested"));
+        }
+
+        TEST_METHOD(modules_share_borrowed_arena_without_reclaiming_sibling_storage)
+        {
+            scoped_arena source;
+            const ff_span saved = make_test_pack(&source.value);
+            scoped_arena storage;
+            scoped_module first;
+            scoped_module second;
+            Assert::IsTrue(ff_resource_module_init(&first.value, &storage.value, FF_SVL("first")));
+            Assert::IsTrue(ff_resource_module_init(&second.value, &storage.value, FF_SVL("second")));
+            Assert::IsTrue(ff_resource_module_add_pack_data(&first.value, saved));
+            Assert::IsTrue(ff_resource_module_add_pack_data(&second.value, saved));
+            Assert::IsTrue(first.value.storage_arena == &storage.value);
+            Assert::IsTrue(second.value.storage_arena == &storage.value);
+            const ff_resource_data retained = ff_resource_module_get(&first.value, FF_SVL("nested/file.bin"));
+            const ff_arena_marker marker = ff_arena_mark(&storage.value);
+            Assert::IsFalse(ff_resource_module_add_pack_data(&first.value, ff_span_empty()));
+            Assert::IsTrue(marker == ff_arena_mark(&storage.value));
+            assert_text(ff_resource_module_get(&second.value, FF_SVL("nested/file.bin")), FF_SVL("nested"));
+            ff_resource_module_destroy(&first.value);
+            ff_resource_module_destroy(&first.value);
+            Assert::IsTrue(marker == ff_arena_mark(&storage.value));
+            Assert::IsNull(first.value.storage_arena);
+            assert_text(retained, FF_SVL("nested"));
+            assert_text(ff_resource_module_get(&second.value, FF_SVL("nested/file.bin")), FF_SVL("nested"));
         }
 
         TEST_METHOD(pack_entries_return_binary_and_dictionary_data)
@@ -607,7 +655,7 @@ namespace ff::test::resources
             Assert::IsTrue(ff_resource_cache_init_directory(&folder.value, nullptr, directory.root));
             const ff_span saved = make_test_pack(&source.value);
             Assert::IsTrue(ff_resource_cache_init_pack_data(&pack.value, nullptr, saved));
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("valid")));
+            Assert::IsTrue(module.init(FF_SVL("valid")));
             Assert::IsTrue(ff_resource_module_add_pack_data(&module.value, saved));
             Assert::IsTrue(ff_resources_add_module(&registry.value, &module.value));
             const ff_string_view invalid_paths[] =
@@ -659,13 +707,13 @@ namespace ff::test::resources
             const ff_span saved = save_pack(&contents, &source.value);
             const ff_string_view pack_path = second.write(FF_SVL("resources.pack"), saved);
             scoped_module module;
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("ordered")));
+            Assert::IsTrue(module.init(FF_SVL("ordered")));
             Assert::IsTrue(ff_resource_module_add_directory(&module.value, first.root));
             Assert::IsTrue(ff_resource_module_add_directory(&module.value, second.root));
             Assert::IsTrue(ff_resource_module_add_pack_file(&module.value, pack_path));
             for (size_t i = 0; i < ff_array_count(module.value.caches); i++)
             {
-                Assert::IsTrue(module.value.caches[i]->storage_arena == &module.value.arena);
+                Assert::IsTrue(module.value.caches[i]->storage_arena == &module.storage.value);
                 Assert::IsNull(module.value.caches[i]->arena.heap);
             }
             assert_text(ff_resource_module_get(&module.value, FF_SVL("shared")), FF_SVL("first folder"));
@@ -681,7 +729,7 @@ namespace ff::test::resources
             const ff_string_view blocked = directory.add_directory(FF_SVL("blocked"));
             scoped_arena source;
             scoped_module module;
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("errors")));
+            Assert::IsTrue(module.init(FF_SVL("errors")));
             Assert::IsTrue(ff_resource_module_add_directory(&module.value, directory.root));
             Assert::IsTrue(ff_resource_module_add_pack_data(&module.value,
                 make_text_pack(&source.value, FF_SVL("blocked"), FF_SVL("fallback"))));
@@ -694,7 +742,7 @@ namespace ff::test::resources
         {
             scoped_arena source;
             scoped_module module;
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("errors")));
+            Assert::IsTrue(module.init(FF_SVL("errors")));
             Assert::IsTrue(ff_resource_module_add_pack_data(&module.value, make_test_pack(&source.value)));
             Assert::IsTrue(ff_resource_module_add_pack_data(&module.value,
                 make_text_pack(&source.value, FF_SVL("unsupported"), FF_SVL("fallback"))));
@@ -707,9 +755,9 @@ namespace ff::test::resources
             scoped_module alpha;
             scoped_module beta;
             scoped_module duplicate;
-            Assert::IsTrue(ff_resource_module_init(&alpha.value, FF_SVL("alpha")));
-            Assert::IsTrue(ff_resource_module_init(&beta.value, FF_SVL("beta")));
-            Assert::IsTrue(ff_resource_module_init(&duplicate.value, FF_SVL("alpha")));
+            Assert::IsTrue(alpha.init(FF_SVL("alpha")));
+            Assert::IsTrue(beta.init(FF_SVL("beta")));
+            Assert::IsTrue(duplicate.init(FF_SVL("alpha")));
             Assert::IsTrue(ff_resource_module_add_pack_data(&alpha.value,
                 make_text_pack(&source.value, FF_SVL("same"), FF_SVL("alpha data"))));
             Assert::IsTrue(ff_resource_module_add_pack_data(&beta.value,
@@ -721,9 +769,6 @@ namespace ff::test::resources
                 Assert::IsFalse(ff_resources_add_module(&registry.value, &alpha.value));
                 Assert::IsFalse(ff_resources_add_module(&registry.value, &duplicate.value));
                 Assert::AreEqual((size_t)2, ff_array_count(registry.value.modules));
-                Assert::IsTrue(ff_resources_find_module(&registry.value, FF_SVL("alpha")) == &alpha.value);
-                Assert::IsTrue(ff_resources_find_module(&registry.value, FF_SVL("beta")) == &beta.value);
-                Assert::IsNull(ff_resources_find_module(&registry.value, FF_SVL("unknown")));
                 assert_text(ff_resources_get(&registry.value, FF_SVL("alpha:same")), FF_SVL("alpha data"));
                 assert_text(ff_resources_get(&registry.value, FF_SVL("beta:same")), FF_SVL("beta data"));
                 assert_status(ff_resource_status_not_found, ff_resources_get(&registry.value, FF_SVL("unknown:same")));
@@ -749,6 +794,42 @@ namespace ff::test::resources
             assert_text(ff_resource_module_get(&beta.value, FF_SVL("same")), FF_SVL("beta data"));
         }
 
+        TEST_METHOD(registries_share_borrowed_arena_without_reclaiming_storage)
+        {
+            scoped_arena source;
+            const ff_span saved = make_test_pack(&source.value);
+            scoped_arena storage;
+            scoped_module module;
+            Assert::IsTrue(ff_resource_module_init(&module.value, &storage.value, FF_SVL("shared")));
+            Assert::IsTrue(ff_resource_module_add_pack_data(&module.value, saved));
+            scoped_registry first(&storage.value);
+            scoped_registry second(&storage.value);
+            Assert::IsTrue(first.value.storage_arena == &storage.value);
+            Assert::IsTrue(second.value.storage_arena == &storage.value);
+            Assert::IsTrue(ff_resources_add_module(&first.value, &module.value));
+            Assert::IsTrue(ff_resources_add_module(&second.value, &module.value));
+            const ff_resource_data retained = ff_resources_get(&first.value, FF_SVL("shared:nested/file.bin"));
+            const ff_arena_marker marker = ff_arena_mark(&storage.value);
+            ff_resources_destroy(&first.value);
+            ff_resources_destroy(&first.value);
+            Assert::IsTrue(marker == ff_arena_mark(&storage.value));
+            Assert::IsNull(first.value.storage_arena);
+            assert_text(retained, FF_SVL("nested"));
+            assert_text(ff_resources_get(&second.value, FF_SVL("shared:nested/file.bin")), FF_SVL("nested"));
+        }
+
+        TEST_METHOD(registry_null_arena_leaves_inert_state)
+        {
+            scoped_assert_listener listener;
+            ff_resources registry{};
+            ff_resources_init(&registry, nullptr);
+            Assert::IsFalse(registry.initialized);
+            Assert::IsNull(registry.storage_arena);
+            Assert::IsNull(registry.modules);
+            ff_resources_destroy(&registry);
+            ff_resources_destroy(&registry);
+        }
+
         TEST_METHOD(sealing_prevents_registry_and_module_cache_registration)
         {
             scoped_directory directory;
@@ -758,8 +839,8 @@ namespace ff::test::resources
             scoped_module module;
             scoped_module late;
             scoped_registry registry;
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("registered")));
-            Assert::IsTrue(ff_resource_module_init(&late.value, FF_SVL("late")));
+            Assert::IsTrue(module.init(FF_SVL("registered")));
+            Assert::IsTrue(late.init(FF_SVL("late")));
             Assert::IsTrue(ff_resource_module_add_pack_data(&module.value, saved));
             Assert::IsTrue(ff_resources_add_module(&registry.value, &module.value));
             ff_resources_seal(&registry.value);
@@ -788,12 +869,12 @@ namespace ff::test::resources
             };
             for (const ff_string_view name : invalid_names)
             {
-                Assert::IsFalse(ff_resource_module_init(&module.value, name));
+                Assert::IsFalse(module.init(name));
                 Assert::IsFalse(module.value.initialized);
                 ff_resource_module_destroy(&module.value);
                 ff_resource_module_destroy(&module.value);
             }
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("Module_123")));
+            Assert::IsTrue(module.init(FF_SVL("Module_123")));
             Assert::IsFalse(ff_resource_module_add_directory(&module.value, directory.path(FF_SVL("missing"))));
             Assert::IsFalse(ff_resource_module_add_pack_file(&module.value, directory.path(FF_SVL("missing.pack"))));
             Assert::IsFalse(ff_resource_module_add_pack_data(&module.value, ff_span_empty()));
@@ -813,7 +894,7 @@ namespace ff::test::resources
             scoped_arena source;
             const ff_span saved = make_test_pack(&source.value);
             scoped_module module;
-            Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("growth")));
+            Assert::IsTrue(module.init(FF_SVL("growth")));
             Assert::IsTrue(ff_resource_module_add_pack_data(&module.value, saved));
             ff_resource_cache* first_cache = module.value.caches[0];
             const size_t initial_capacity = ff_array_capacity(module.value.caches);
@@ -825,7 +906,7 @@ namespace ff::test::resources
             }
             for (size_t i = 0; i < ff_array_count(module.value.caches); i++)
             {
-                Assert::IsTrue(module.value.caches[i]->storage_arena == &module.value.arena);
+                Assert::IsTrue(module.value.caches[i]->storage_arena == &module.storage.value);
                 Assert::IsNull(module.value.caches[i]->arena.heap);
             }
             Assert::IsTrue(ff_array_capacity(module.value.caches) > initial_capacity);
@@ -843,6 +924,7 @@ namespace ff::test::resources
 
         TEST_METHOD(registry_growth_preserves_borrowed_module_pointers_and_copied_names)
         {
+            scoped_arena source;
             scoped_module modules[96];
             scoped_registry registry;
             const size_t initial_capacity = ff_array_capacity(registry.value.modules);
@@ -850,7 +932,9 @@ namespace ff::test::resources
             {
                 char name[32]{};
                 Assert::IsTrue(::_snprintf_s(name, std::size(name), _TRUNCATE, "module_%zu", i) > 0);
-                Assert::IsTrue(ff_resource_module_init(&modules[i].value, ff_sz_view(name)));
+                Assert::IsTrue(modules[i].init(ff_sz_view(name)));
+                Assert::IsTrue(ff_resource_module_add_pack_data(&modules[i].value,
+                    make_text_pack(&source.value, FF_SVL("entry"), ff_sz_view(name))));
                 Assert::IsTrue(ff_resources_add_module(&registry.value, &modules[i].value));
                 ::memset(name, 'x', sizeof(name));
             }
@@ -859,9 +943,11 @@ namespace ff::test::resources
             for (size_t i = 0; i < std::size(modules); i++)
             {
                 char name[32]{};
+                char qualified_name[48]{};
                 Assert::IsTrue(::_snprintf_s(name, std::size(name), _TRUNCATE, "module_%zu", i) > 0);
+                Assert::IsTrue(::_snprintf_s(qualified_name, std::size(qualified_name), _TRUNCATE, "%s:entry", name) > 0);
                 Assert::IsTrue(registry.value.modules[i] == &modules[i].value);
-                Assert::IsTrue(ff_resources_find_module(&registry.value, ff_sz_view(name)) == &modules[i].value);
+                assert_text(ff_resources_get(&registry.value, ff_sz_view(qualified_name)), ff_sz_view(name));
             }
         }
 
@@ -870,7 +956,7 @@ namespace ff::test::resources
             for (size_t lifetime = 0; lifetime < 3; lifetime++)
             {
                 scoped_module module;
-                Assert::IsTrue(ff_resource_module_init(&module.value, FF_SVL("extra")));
+                Assert::IsTrue(module.init(FF_SVL("extra")));
                 ff_resources* resources = nullptr;
                 {
                     scoped_global_resources global;
@@ -880,9 +966,12 @@ namespace ff::test::resources
                     Assert::IsNotNull(resources);
                     Assert::IsTrue(resources->initialized);
                     Assert::IsFalse(resources->sealed);
-                    ff_resource_module* base = ff_resources_find_module(resources, FF_SVL("base"));
+                    Assert::AreEqual((size_t)1, ff_array_count(resources->modules));
+                    ff_resource_module* base = resources->modules[0];
                     Assert::IsNotNull(base);
                     Assert::IsTrue(base->initialized);
+                    Assert::IsNotNull(resources->storage_arena);
+                    Assert::IsTrue(base->storage_arena == resources->storage_arena);
                     Assert::IsFalse(base->sealed);
                     Assert::IsTrue(ff_string_equal(base->name, FF_SVL("base")));
 #if PROFILE_APP
