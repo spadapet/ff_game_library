@@ -1,4 +1,5 @@
 #include "pch.h"
+#include "base/arena.h"
 #include "base/array.h"
 #include "base/assert.h"
 #include "base/assert_check.h"
@@ -68,20 +69,16 @@ static ff_string_view normalize_path(ff_string_view path, ff_arena* arena)
 
 static bool cache_fail(ff_resource_cache* cache, ff_arena_marker marker, ff_string_view reason)
 {
-    ff_arena* storage_arena = cache->storage_arena != &cache->arena ? cache->storage_arena : NULL;
+    ff_arena* storage_arena = cache->storage_arena;
     ff_log_write(ff_log_type_normal, FF_SVL("Resources: %.*s: %.*s"),
         FF_SV_FORMAT(reason), FF_SV_FORMAT(cache->path));
     ff_resource_cache_destroy(cache);
-    if (storage_arena)
-    {
-        ff_arena_rewind(storage_arena, marker);
-    }
+    ff_arena_rewind(storage_arena, marker);
     return false;
 }
 
 static bool cache_init(ff_resource_cache* cache, ff_arena* storage_arena, ff_string_view path)
 {
-    *cache = (ff_resource_cache){ 0 };
     if (!path.data || !path.count || path.count >= INT_MAX || memchr(path.data, 0, path.count))
     {
         ff_log_write(ff_log_type_normal, FF_SVL("Resources: invalid source path"));
@@ -89,12 +86,7 @@ static bool cache_init(ff_resource_cache* cache, ff_arena* storage_arena, ff_str
     }
 
     cache->storage_arena = storage_arena;
-    if (!storage_arena)
-    {
-        ff_arena_init_heap_global(&cache->arena, 0);
-        cache->storage_arena = &cache->arena;
-    }
-    cache->path = ff_string_copy(path, cache->storage_arena);
+    cache->path = ff_string_copy(path, storage_arena);
     return true;
 }
 
@@ -107,7 +99,9 @@ static bool pack_size_valid(size_t size)
 bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storage_arena, ff_string_view path)
 {
     FF_ASSERT_RET_VAL(cache, false);
-    const ff_arena_marker marker = storage_arena ? ff_arena_mark(storage_arena) : NULL;
+    *cache = (ff_resource_cache){ 0 };
+    FF_ASSERT_RET_VAL(storage_arena, false);
+    const ff_arena_marker marker = ff_arena_mark(storage_arena);
     FF_CHECK_RET_VAL(cache_init(cache, storage_arena, path), false);
 
     ff_arena_declare_stack(scratch, 1024);
@@ -144,7 +138,9 @@ bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storag
 bool ff_resource_cache_init_pack_file(ff_resource_cache* cache, ff_arena* storage_arena, ff_string_view path)
 {
     FF_ASSERT_RET_VAL(cache, false);
-    const ff_arena_marker marker = storage_arena ? ff_arena_mark(storage_arena) : NULL;
+    *cache = (ff_resource_cache){ 0 };
+    FF_ASSERT_RET_VAL(storage_arena, false);
+    const ff_arena_marker marker = ff_arena_mark(storage_arena);
     FF_CHECK_RET_VAL(cache_init(cache, storage_arena, path), false);
     ff_span saved = { 0 };
 
@@ -194,7 +190,9 @@ bool ff_resource_cache_init_pack_file(ff_resource_cache* cache, ff_arena* storag
 bool ff_resource_cache_init_pack_data(ff_resource_cache* cache, ff_arena* storage_arena, ff_span saved)
 {
     FF_ASSERT_RET_VAL(cache, false);
-    const ff_arena_marker marker = storage_arena ? ff_arena_mark(storage_arena) : NULL;
+    *cache = (ff_resource_cache){ 0 };
+    FF_ASSERT_RET_VAL(storage_arena, false);
+    const ff_arena_marker marker = ff_arena_mark(storage_arena);
     FF_CHECK_RET_VAL(cache_init(cache, storage_arena, FF_SVL("memory pack")), false);
 
     if (!saved.data || !pack_size_valid(saved.size))
@@ -217,7 +215,6 @@ void ff_resource_cache_destroy(ff_resource_cache* cache)
 {
     FF_ASSERT_RET(cache);
     ff_file_map_destroy(&cache->mapping);
-    ff_arena_destroy(&cache->arena);
     *cache = (ff_resource_cache){ 0 };
 }
 
@@ -271,8 +268,7 @@ static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view n
             if (size > SIZE_MAX - 1 - sizeof(internal_ff_arena_buffer))
             {
                 ff_stream_destroy(&stream);
-                ff_log_write(ff_log_type_normal, FF_SVL("Resources: file size exceeds arena limits: %.*s"),
-                    FF_SV_FORMAT(file_path));
+                ff_log_write(ff_log_type_normal, FF_SVL("Resources: file size exceeds arena limits: %.*s"), FF_SV_FORMAT(file_path));
                 ff_arena_destroy(&scratch);
                 return (ff_resource_data){ .status = ff_resource_status_error };
             }
@@ -306,8 +302,7 @@ static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view n
 
 ff_resource_data ff_resource_cache_get(ff_resource_cache* cache, ff_string_view name)
 {
-    FF_ASSERT_RET_VAL(cache && cache->type != ff_resource_cache_type_none,
-        ((ff_resource_data){ .status = ff_resource_status_error }));
+    FF_ASSERT_RET_VAL(cache && cache->type != ff_resource_cache_type_none, ((ff_resource_data){ .status = ff_resource_status_error }));
 
     if (!internal_ff_resource_path_valid(name))
     {
@@ -347,8 +342,7 @@ ff_resource_data ff_resource_cache_get(ff_resource_cache* cache, ff_string_view 
         }
         else if (value)
         {
-            ff_log_write(ff_log_type_normal, FF_SVL("Resources: pack entry is not bytes or a dictionary: %.*s"),
-                FF_SV_FORMAT(normalized));
+            ff_log_write(ff_log_type_normal, FF_SVL("Resources: pack entry is not bytes or a dictionary: %.*s"), FF_SV_FORMAT(normalized));
             result.status = ff_resource_status_error;
         }
     }

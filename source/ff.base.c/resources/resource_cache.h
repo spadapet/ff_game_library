@@ -1,9 +1,10 @@
 #pragma once
 
-#include "../base/arena.h"
 #include "../data/dict.h"
 #include "../data/file.h"
 #include "../data/idict.h"
+
+typedef struct ff_arena ff_arena;
 
 typedef enum ff_resource_status
 {
@@ -39,7 +40,6 @@ typedef enum ff_resource_cache_type
 
 typedef struct ff_resource_cache
 {
-    ff_arena arena;
     ff_arena* storage_arena;
     ff_resource_cache_type type;
     ff_string_view path;

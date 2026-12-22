@@ -407,6 +407,36 @@ namespace ff::test::data_persist
             ff_arena_destroy(&arena);
         }
 
+        TEST_METHOD(parse_accepts_long_finite_numbers)
+        {
+            ff_arena arena{};
+            ff_arena_init_heap_global(&arena, 4096);
+
+            for (size_t zeros : { size_t(504), size_t(505), size_t(600) })
+            {
+                const std::string json = "{\"a\":1.25" + std::string(zeros, '0') + "e+2}";
+                const ff_string_view text{ json.data(), json.size() };
+                ff_dict dict{};
+                Assert::IsTrue(ff_json_parse(text, &dict, &arena, nullptr));
+                const ff_value* value = ff_dict_get(&dict, FF_SVL("a"));
+                Assert::IsNotNull(value);
+                Assert::IsTrue(value->type == ff_value_type_float64);
+                Assert::AreEqual(125.0, value->f64);
+
+                ff_idict immutable{};
+                Assert::IsTrue(ff_json_parse_idict(text, &immutable, &arena, nullptr));
+                const ff_ivalue* ivalue = ff_idict_get(&immutable, FF_SVL("a"));
+                Assert::IsNotNull(ivalue);
+                Assert::IsTrue(ivalue->type == ff_value_type_float64);
+                Assert::AreEqual(125.0, ivalue->f64);
+            }
+
+            const std::string overflow = "{\"a\":1." + std::string(600, '0') + "e400}";
+            ff_dict dict{};
+            Assert::IsFalse(ff_json_parse(ff_string_view{ overflow.data(), overflow.size() }, &dict, &arena, nullptr));
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(parse_rejects_numbers_that_overflow_to_infinity)
         {
             ff_arena arena{};

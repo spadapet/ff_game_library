@@ -98,8 +98,7 @@ bool ff_resource_module_add_pack_data(ff_resource_module* module, ff_span saved)
 
 ff_resource_data ff_resource_module_get(ff_resource_module* module, ff_string_view name)
 {
-    FF_ASSERT_RET_VAL(module && module->initialized,
-        ((ff_resource_data){ .status = ff_resource_status_error }));
+    FF_ASSERT_RET_VAL(module && module->initialized, ((ff_resource_data){ .status = ff_resource_status_error }));
     if (!internal_ff_resource_path_valid(name))
     {
         ff_log_write(ff_log_type_normal, FF_SVL("Resources: invalid relative resource path"));

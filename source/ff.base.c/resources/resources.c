@@ -59,8 +59,6 @@ bool ff_resources_add_module(ff_resources* resources, ff_resource_module* module
     }
 
     const size_t index = ff_array_count(resources->modules);
-    FF_ASSERT_RET_VAL(index < INT64_MAX, false);
-
     const ff_value value = ff_value_new_int64((int64_t)index);
     ff_array_push(resources->modules, module);
     ff_dict_set(&resources->module_indices, module->name, &value);
@@ -82,7 +80,7 @@ void ff_resources_seal(ff_resources* resources)
 ff_resource_data ff_resources_get(ff_resources* resources, ff_string_view qualified_name)
 {
     FF_ASSERT_RET_VAL(resources && resources->initialized, ((ff_resource_data){ .status = ff_resource_status_error }));
-    if (!qualified_name.data || !qualified_name.count || qualified_name.count >= INT_MAX)
+    if (!qualified_name.data || !qualified_name.count)
     {
         ff_log_write(ff_log_type_normal, FF_SVL("Resources: invalid qualified resource name"));
         return (ff_resource_data){ .status = ff_resource_status_error };

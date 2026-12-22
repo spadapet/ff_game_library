@@ -43,13 +43,6 @@ bool ff_file_map_init(ff_file_map* map, ff_string_view path)
     }
 
     map->file = file;
-
-    if ((uint64_t)file_size.QuadPart > (uint64_t)SIZE_MAX)
-    {
-        ff_file_map_destroy(map);
-        return false;
-    }
-
     size_t size = (size_t)file_size.QuadPart;
 
     // Windows refuses to map an empty file, so the map stays open with no view.

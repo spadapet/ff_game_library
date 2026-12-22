@@ -24,7 +24,7 @@ static ff_value json_number_value(const ff_json_token* token)
     }
 
     double value = 0;
-    FF_CHECK_RET_VAL(token->text.count < 512 && ff_json_token_get_double(token, &value), ff_value_new_empty());
+    FF_CHECK_RET_VAL(ff_json_token_get_double(token, &value), ff_value_new_empty());
     return ff_value_new_float64(value);
 }
 

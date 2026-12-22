@@ -100,7 +100,7 @@ bool ff_stream_init_read_file(ff_stream* stream, ff_string_view path)
     FF_CHECK_RET_VAL(file, false);
 
     LARGE_INTEGER file_size;
-    if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart < 0 || (uint64_t)file_size.QuadPart > (uint64_t)SIZE_MAX)
+    if (!GetFileSizeEx(file, &file_size) || file_size.QuadPart < 0)
     {
         CloseHandle(file);
         FF_DEBUG_FAIL_RET_VAL(false);

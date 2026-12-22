@@ -27,7 +27,9 @@ static bool init_resources(void)
 #endif
     const bool initialized = ff_resource_module_add_directory(&s_game_resources, directory) &&
         ff_resources_add_module(ff_resources_global(), &s_game_resources);
+
     ff_arena_destroy(&scratch);
+
     if (!initialized)
     {
         destroy_resources();
