@@ -8,10 +8,6 @@
 // Bytes libpng is given to identify the format. png_sig_cmp only ever looks at the first 8.
 static const size_t s_signature_size = 8;
 
-// Rows that fit in the stack arena before the row pointer array spills to the heap. Covers any
-// texture a 2D game is likely to load.
-#define PNG_STACK_ROWS 2048
-
 typedef struct png_read_state
 {
     const uint8_t* data;
@@ -92,7 +88,7 @@ static void read_palette(png_structp png, png_infop info, ff_png_image* image)
     image->has_palette = true;
 }
 
-static bool decode_png(ff_span png_bytes, ff_arena* arena, ff_arena* row_arena, bool keep_palette, ff_png_image* image)
+static bool decode_png(ff_span png_bytes, ff_arena* arena, bool keep_palette, ff_png_image* image)
 {
     *image = (ff_png_image){ 0 };
 
@@ -205,7 +201,8 @@ static bool decode_png(ff_span png_bytes, ff_arena* arena, ff_arena* row_arena, 
         image->indexes = ff_arena_alloc_type(arena, uint8_t, (size_t)width * (size_t)height);
     }
 
-    png_bytep* rows = ff_arena_alloc_type(row_arena, png_bytep, height);
+    const ff_arena_marker row_marker = ff_arena_mark(arena);
+    png_bytep* rows = ff_arena_alloc_type(arena, png_bytep, height);
 
     uint8_t* const decode_target = as_indexes ? image->indexes : image->pixels;
 
@@ -216,6 +213,7 @@ static bool decode_png(ff_span png_bytes, ff_arena* arena, ff_arena* row_arena, 
 
     png_read_image(png, rows);
     png_read_end(png, NULL);
+    ff_arena_rewind(arena, row_marker);
 
     if (as_indexes)
     {
@@ -231,9 +229,7 @@ bool ff_png_decode(ff_span png_bytes, ff_arena* arena, bool keep_palette, ff_png
     FF_ASSERT_RET_VAL(image && arena, false);
 
     const ff_arena_marker marker = ff_arena_mark(arena);
-    ff_arena_declare_stack(row_arena, PNG_STACK_ROWS * sizeof(png_bytep));
-    const bool decoded = decode_png(png_bytes, arena, &row_arena, keep_palette, image);
-    ff_arena_destroy(&row_arena);
+    const bool decoded = decode_png(png_bytes, arena, keep_palette, image);
     if (!decoded)
     {
         ff_arena_rewind(arena, marker);

@@ -354,6 +354,52 @@ namespace ff::test::base
             ff_arena_destroy(&arena);
         }
 
+        TEST_METHOD(enumerate_preserves_paths_across_deep_scratch_growth)
+        {
+            scoped_dir dir("deep_scratch");
+            std::string path;
+
+            for (int i = 0; i < 6; i++)
+            {
+                if (!path.empty())
+                {
+                    path += "\\";
+                }
+
+                path += "long_directory_name_";
+                path += (char)('a' + i);
+                dir.make_dir(path.c_str());
+                dir.write((path + "\\before.txt").c_str(), "before");
+                dir.write((path + "\\after.txt").c_str(), "after");
+            }
+
+            ff_arena arena;
+            ff_arena_init_heap_local(&arena, 0);
+            ff_file_entry* entries = ff_file_enumerate(dir.view(), &arena);
+            Assert::IsNotNull(entries);
+            Assert::AreEqual((size_t)12, ff_array_count(entries));
+
+            path.clear();
+            for (int i = 0; i < 6; i++)
+            {
+                if (!path.empty())
+                {
+                    path += "/";
+                }
+
+                path += "long_directory_name_";
+                path += (char)('a' + i);
+                const ff_file_entry* before = find_name(entries, (path + "/before.txt").c_str());
+                const ff_file_entry* after = find_name(entries, (path + "/after.txt").c_str());
+                Assert::IsNotNull(before);
+                Assert::IsNotNull(after);
+                Assert::AreEqual((uint64_t)6, before->info.size);
+                Assert::AreEqual((uint64_t)5, after->info.size);
+            }
+
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(enumerate_fails_for_a_missing_root)
         {
             scoped_dir dir("missingroot");

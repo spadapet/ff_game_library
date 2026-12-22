@@ -218,7 +218,7 @@ void ff_resource_cache_destroy(ff_resource_cache* cache)
     *cache = (ff_resource_cache){ 0 };
 }
 
-static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view name)
+static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view name, ff_arena* scratch)
 {
     const ff_value* existing = ff_dict_get(&cache->files, name);
     if (existing)
@@ -231,20 +231,18 @@ static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view n
         };
     }
 
-    ff_arena_declare_stack(scratch, 1024);
     ff_string_builder path;
-    ff_string_builder_init_string(&path, &scratch, cache->path);
+    ff_string_builder_init_string(&path, scratch, cache->path);
     ff_string_builder_append_char(&path, '\\');
     ff_string_builder_append(&path, name);
     const ff_string_view file_path = ff_string_builder_view(&path);
-    const ff_wstring_view wide_path = ff_utf8_to_wide(file_path, &scratch, true);
+    const ff_wstring_view wide_path = ff_utf8_to_wide(file_path, scratch, true);
     const DWORD attributes = GetFileAttributesW(wide_path.data);
     const DWORD error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
     ff_resource_data result = { .status = ff_resource_status_not_found };
 
     if (attributes == INVALID_FILE_ATTRIBUTES && (error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND))
     {
-        ff_arena_destroy(&scratch);
         return result;
     }
 
@@ -269,7 +267,6 @@ static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view n
             {
                 ff_stream_destroy(&stream);
                 ff_log_write(ff_log_type_normal, FF_SVL("Resources: file size exceeds arena limits: %.*s"), FF_SV_FORMAT(file_path));
-                ff_arena_destroy(&scratch);
                 return (ff_resource_data){ .status = ff_resource_status_error };
             }
 
@@ -296,7 +293,6 @@ static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view n
         }
     }
 
-    ff_arena_destroy(&scratch);
     return result;
 }
 
@@ -316,7 +312,7 @@ ff_resource_data ff_resource_cache_get(ff_resource_cache* cache, ff_string_view 
 
     if (cache->type == ff_resource_cache_type_directory)
     {
-        result = directory_get(cache, normalized);
+        result = directory_get(cache, normalized, &scratch);
     }
     else
     {

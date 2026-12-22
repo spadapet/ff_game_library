@@ -71,10 +71,8 @@ void ff_log_write_v(ff_log_type type, ff_string_view format, va_list args)
     }
 
 #ifdef _DEBUG
-    ff_arena_declare_stack(wide_arena, 1024 * sizeof(wchar_t));
-    ff_wstring_view wide_line = ff_utf8_to_wide(line, &wide_arena, true);
+    ff_wstring_view wide_line = ff_utf8_to_wide(line, &arena, true);
     OutputDebugStringW(wide_line.data);
-    ff_arena_destroy(&wide_arena);
 #endif
 
     ff_arena_destroy(&arena);

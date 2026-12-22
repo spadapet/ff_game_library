@@ -323,16 +323,15 @@ typedef struct enumerate_context
 } enumerate_context;
 
 // 'relative' is the directory being walked, relative to the root; empty for the root itself.
-static void enumerate_dir(enumerate_context* context, ff_string_view relative)
+static void enumerate_dir(enumerate_context* context, ff_string_view relative, ff_arena* scratch)
 {
-    ff_arena_declare_stack(temp_arena, 2048);
-
+    const ff_arena_marker directory_marker = ff_arena_mark(scratch);
     const ff_string_view dir = relative.count
-        ? join_path(context->root, relative, &temp_arena)
+        ? join_path(context->root, relative, scratch)
         : context->root;
-    const ff_string_view pattern = join_path(dir, FF_SVL("*"), &temp_arena);
-    const ff_wstring_view wide_pattern = ff_utf8_to_wide(pattern, &temp_arena, true);
-    const ff_arena_marker entry_marker = ff_arena_mark(&temp_arena);
+    const ff_string_view pattern = join_path(dir, FF_SVL("*"), scratch);
+    const ff_wstring_view wide_pattern = ff_utf8_to_wide(pattern, scratch, true);
+    const ff_arena_marker entry_marker = ff_arena_mark(scratch);
 
     WIN32_FIND_DATAW found;
     HANDLE handle = wide_pattern.count ? FindFirstFileExW(wide_pattern.data, FindExInfoBasic,
@@ -340,13 +339,13 @@ static void enumerate_dir(enumerate_context* context, ff_string_view relative)
 
     if (handle == INVALID_HANDLE_VALUE)
     {
-        ff_arena_destroy(&temp_arena);
+        ff_arena_rewind(scratch, directory_marker);
         return;
     }
 
     do
     {
-        ff_arena_rewind(&temp_arena, entry_marker);
+        ff_arena_rewind(scratch, entry_marker);
         const bool is_dir = (found.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
 
         if (is_dir && (!wcscmp(found.cFileName, L".") || !wcscmp(found.cFileName, L"..")))
@@ -356,7 +355,7 @@ static void enumerate_dir(enumerate_context* context, ff_string_view relative)
 
         // Allocated from the temp arena when it's only needed to recurse, and copied into the
         // caller's arena only for entries that are actually returned.
-        const ff_string_view name = ff_wide_to_utf8(ff_wz_view(found.cFileName), &temp_arena, false);
+        const ff_string_view name = ff_wide_to_utf8(ff_wz_view(found.cFileName), scratch, false);
 
         if (!name.count)
         {
@@ -365,8 +364,8 @@ static void enumerate_dir(enumerate_context* context, ff_string_view relative)
 
         if (is_dir)
         {
-            const ff_string_view child = join_path(relative, name, &temp_arena);
-            enumerate_dir(context, child);
+            const ff_string_view child = join_path(relative, name, scratch);
+            enumerate_dir(context, child, scratch);
             continue;
         }
 
@@ -390,7 +389,7 @@ static void enumerate_dir(enumerate_context* context, ff_string_view relative)
     } while (FindNextFileW(handle, &found));
 
     FindClose(handle);
-    ff_arena_destroy(&temp_arena);
+    ff_arena_rewind(scratch, directory_marker);
 }
 
 ff_file_entry* ff_file_enumerate_extension(ff_string_view root, ff_string_view extension, ff_arena* arena)
@@ -408,7 +407,9 @@ ff_file_entry* ff_file_enumerate_extension(ff_string_view root, ff_string_view e
         .entries = ff_array_init(ff_file_entry, arena),
     };
 
-    enumerate_dir(&context, ff_string_view_empty());
+    ff_arena_declare_stack(scratch, 2048);
+    enumerate_dir(&context, ff_string_view_empty(), &scratch);
+    ff_arena_destroy(&scratch);
 
     return context.entries;
 }

@@ -536,7 +536,7 @@ namespace ff::test::base
             ff_arena_destroy(&arena);
         }
 
-        TEST_METHOD(late_failures_rewind_output_and_clean_up_spilled_rows)
+        TEST_METHOD(late_failures_rewind_output_and_preserve_existing_data)
         {
             const uint32_t height = 3000;
             uint8_t rgba[height * 4];
@@ -601,6 +601,9 @@ namespace ff::test::base
                 Assert::IsTrue(ff_png_decode(span_of(encoded.value), &output.arena, keep_palette, &recovered));
                 Assert::AreEqual<uint32_t>(1, recovered.width);
                 Assert::AreEqual(height, recovered.height);
+                uint8_t* output_end = keep_palette ? recovered.indexes + height : recovered.pixels + sizeof(rgba);
+                Assert::IsTrue(output_end == ff_arena_mark(&output.arena));
+                memset(ff_arena_alloc_type(&output.arena, uint8_t, height * sizeof(void*)), 0xCD, height * sizeof(void*));
                 Assert::AreEqual(0, memcmp(rgba, recovered.pixels, sizeof(rgba)));
                 Assert::AreEqual(keep_palette, recovered.has_palette);
                 if (keep_palette)
@@ -610,9 +613,8 @@ namespace ff::test::base
             }
         }
 
-        TEST_METHOD(a_tall_image_spills_the_row_array_past_the_stack_arena)
+        TEST_METHOD(a_tall_image_decodes)
         {
-            // Taller than PNG_STACK_ROWS, so the row pointer array must come from the heap.
             const uint32_t width = 1;
             const uint32_t height = 3000;
 
