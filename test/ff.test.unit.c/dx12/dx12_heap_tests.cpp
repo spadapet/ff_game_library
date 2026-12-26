@@ -24,6 +24,22 @@ namespace ff::test::dx12
             ff_dx12_heap_destroy(&heap);
         }
 
+        TEST_METHOD(unicode_heap_names_remain_valid)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+            ff_dx12_heap heap{};
+            Assert::IsTrue(ff_dx12_heap_init(&heap, nullptr, FF_SVL("bad\xFF"), 64 * 1024, ff_dx12_heap_usage_upload));
+            Assert::AreEqual((wchar_t)0, heap.name[0]);
+            ff_dx12_heap_destroy(&heap);
+
+            const std::string name = std::string(62, 'a') + "\xF0\x9F\x98\x80";
+            Assert::IsTrue(ff_dx12_heap_init(&heap, nullptr, ff_string_view{ name.data(), name.size() }, 64 * 1024, ff_dx12_heap_usage_upload));
+            ff_arena_declare_stack(arena, 256);
+            Assert::AreEqual((size_t)62, ff_wide_to_utf8(ff_wz_view(heap.name), &arena, false).count);
+            ff_arena_destroy(&arena);
+            ff_dx12_heap_destroy(&heap);
+        }
+
         TEST_METHOD(readback_heap_has_mapped_cpu_data)
         {
             Assert::IsTrue(ff_dx12_init(nullptr));

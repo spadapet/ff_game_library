@@ -345,9 +345,9 @@ static bool queue_create_device_objects(ff_dx12_queue* queue)
 {
     ff_arena_declare_stack(name_arena, 256);
     ff_string_view queue_name = ff_wide_to_utf8(ff_wz_view(queue->name), &name_arena, true);
-    char idle_name_buffer[128];
-    _snprintf_s(idle_name_buffer, _countof(idle_name_buffer), _TRUNCATE, "%.*s idle fence", FF_SV_FORMAT(queue_name));
-    bool fence_ok = ff_dx12_fence_init(&queue->idle_fence, ff_sz_view(idle_name_buffer), 0);
+    char idle_name_buffer[256];
+    const bool fence_ok = _snprintf_s(idle_name_buffer, _countof(idle_name_buffer), _TRUNCATE, "%.*s idle fence", FF_SV_FORMAT(queue_name)) >= 0 &&
+        ff_dx12_fence_init(&queue->idle_fence, ff_sz_view(idle_name_buffer), 0);
     ff_arena_destroy(&name_arena);
 
     if (!fence_ok)
@@ -461,10 +461,13 @@ static ff_dx12_command_cache* command_cache_acquire(ff_dx12_queue* queue)
 
     ff_arena_declare_stack(name_arena, 256);
     ff_string_view queue_name = ff_wide_to_utf8(ff_wz_view(queue->name), &name_arena, true);
-    char fence_name[128];
-    _snprintf_s(fence_name, _countof(fence_name), _TRUNCATE, "%.*s fence", FF_SV_FORMAT(queue_name));
-    cache->fence = internal_ff_dx12_command_fence_alloc();
-    bool fence_ok = ff_dx12_fence_init(cache->fence, ff_sz_view(fence_name), 0);
+    char fence_name[256];
+    bool fence_ok = false;
+    if (_snprintf_s(fence_name, _countof(fence_name), _TRUNCATE, "%.*s fence", FF_SV_FORMAT(queue_name)) >= 0)
+    {
+        cache->fence = internal_ff_dx12_command_fence_alloc();
+        fence_ok = ff_dx12_fence_init(cache->fence, ff_sz_view(fence_name), 0);
+    }
     ff_arena_destroy(&name_arena);
 
     if (!fence_ok)
@@ -513,7 +516,7 @@ bool ff_dx12_queue_init(ff_dx12_queue* queue, ff_string_view name, D3D12_COMMAND
 
     ff_arena_declare_stack(name_arena, 256);
     ff_wstring_view wide_name = ff_utf8_to_wide(name, &name_arena, true);
-    wcsncpy_s(queue->name, _countof(queue->name), wide_name.data, _TRUNCATE);
+    internal_ff_dx12_copy_name(queue->name, _countof(queue->name), wide_name.data);
     ff_arena_destroy(&name_arena);
 
     if (!queue_create_device_objects(queue))

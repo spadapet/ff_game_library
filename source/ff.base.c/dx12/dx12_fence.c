@@ -6,6 +6,7 @@
 #include "base/string.h"
 #include "dx12/dx12_fence.h"
 #include "dx12/dx12_globals.h"
+#include "dx12/dx12_internal.h"
 
 static uint64_t s_fence_generation;
 
@@ -25,7 +26,7 @@ bool ff_dx12_fence_init(ff_dx12_fence* fence, ff_string_view name, uint64_t init
 
     ff_arena_declare_stack(name_arena, 256);
     ff_wstring_view wide_name = ff_utf8_to_wide(name, &name_arena, true);
-    wcsncpy_s(fence->name, _countof(fence->name), wide_name.data, _TRUNCATE);
+    internal_ff_dx12_copy_name(fence->name, _countof(fence->name), wide_name.data);
     ff_arena_destroy(&name_arena);
 
     FF_ASSERT_HR_RET_VAL(ID3D12Device6_CreateFence(ff_dx12_device(), fence->completed_value,

@@ -89,7 +89,7 @@ void ff_dx12_residency_data_init(ff_dx12_residency_data* data, ff_arena* arena, 
 
     ff_arena_declare_stack(name_arena, 256);
     ff_wstring_view wide_name = ff_utf8_to_wide(name, &name_arena, true);
-    wcsncpy_s(data->name, _countof(data->name), wide_name.data, _TRUNCATE);
+    internal_ff_dx12_copy_name(data->name, _countof(data->name), wide_name.data);
     ff_arena_destroy(&name_arena);
 
     // Single-threaded v1: the old code took pageable_mutex here.

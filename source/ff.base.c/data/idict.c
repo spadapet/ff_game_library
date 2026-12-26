@@ -147,14 +147,8 @@ static size_t get_value_payload_size(ff_value_type type)
     }
 }
 
-static ff_array_slice create_array_slice(internal_ff_idict_builder* builder, size_t offset, size_t count, size_t item_size, size_t item_align)
+static ff_array_slice create_array_slice(size_t offset, size_t count, size_t item_size, size_t item_align)
 {
-    if (offset > UINT32_MAX || count > UINT32_MAX || item_size > UINT16_MAX || item_align > UINT16_MAX)
-    {
-        builder->failed = true;
-        return (ff_array_slice){ 0 };
-    }
-
     return (ff_array_slice)
     {
         .offset = (uint32_t)offset,
@@ -264,7 +258,7 @@ static void build_idict_convert_value(internal_ff_idict_builder* builder, const 
                 ff_string_view text = ff_value_as_string(value);
                 size_t offset = build_idict_append(builder, text.count, 1);
                 build_idict_write(builder, offset, text.data, text.count);
-                result->data = create_array_slice(builder, offset - data_offset, text.count, 1, 1);
+                result->data = create_array_slice(offset - data_offset, text.count, 1, 1);
             }
             break;
 
@@ -277,7 +271,7 @@ static void build_idict_convert_value(internal_ff_idict_builder* builder, const 
                 // An empty payload has nothing to align, so it may not pad out the next value.
                 size_t offset = build_idict_append(builder, size, size ? item_align : 1);
                 build_idict_write(builder, offset, span.data, size);
-                result->data = create_array_slice(builder, offset - data_offset, span.count, span.item_size, item_align);
+                result->data = create_array_slice(offset - data_offset, span.count, span.item_size, item_align);
             }
             break;
 
@@ -294,14 +288,14 @@ static void build_idict_convert_value(internal_ff_idict_builder* builder, const 
                     build_idict_write(builder, offset + i * sizeof(ff_ivalue), &item, sizeof(item));
                 }
 
-                result->data = create_array_slice(builder, offset - data_offset, items.count, sizeof(ff_ivalue), alignof(ff_ivalue));
+                result->data = create_array_slice(offset - data_offset, items.count, sizeof(ff_ivalue), alignof(ff_ivalue));
             }
             break;
 
         case ff_value_type_dict:
             {
                 size_t offset = build_idict_emit_dict(builder, ff_value_as_dict(value));
-                result->data = create_array_slice(builder, offset - data_offset, 0, 0, FF_IDICT_BLOCK_ALIGN);
+                result->data = create_array_slice(offset - data_offset, 0, 0, FF_IDICT_BLOCK_ALIGN);
                 result->type = ff_value_type_idict;
             }
             break;
@@ -310,7 +304,7 @@ static void build_idict_convert_value(internal_ff_idict_builder* builder, const 
             {
                 ff_idict nested = ff_value_as_idict(value);
                 size_t offset = build_idict_emit_idict(builder, &nested);
-                result->data = create_array_slice(builder, offset - data_offset, 0, 0, FF_IDICT_BLOCK_ALIGN);
+                result->data = create_array_slice(offset - data_offset, 0, 0, FF_IDICT_BLOCK_ALIGN);
             }
             break;
 
@@ -322,12 +316,6 @@ static void build_idict_convert_value(internal_ff_idict_builder* builder, const 
 static size_t build_idict_emit_dict(internal_ff_idict_builder* builder, const ff_dict* source)
 {
     size_t count = source ? source->count : 0;
-    if (count > UINT32_MAX || count > (SIZE_MAX - s_idict_header_size) / s_idict_entry_size)
-    {
-        builder->failed = true;
-        return 0;
-    }
-
     size_t entries_size = s_idict_header_size + count * s_idict_entry_size;
     size_t block_offset = build_idict_append(builder, entries_size, FF_IDICT_BLOCK_ALIGN);
     FF_CHECK_RET_VAL(!builder->failed, 0);
@@ -659,8 +647,6 @@ static bool validate_value(const ff_ivalue* value, const uint8_t* data, size_t d
         case ff_value_type_array:
             {
                 size_t count = value->data.count;
-                FF_CHECK_RET_VAL(count <= SIZE_MAX / sizeof(ff_ivalue), false);
-
                 size_t size = count * sizeof(ff_ivalue);
 
                 FF_CHECK_RET_VAL(value->data.item_size == sizeof(ff_ivalue) && value->data.item_align == alignof(ff_ivalue), false);
@@ -710,7 +696,6 @@ static bool validate_idict_data(const uint8_t* data, size_t avail, bool validate
     memcpy(&header, data, sizeof(header));
 
     FF_CHECK_RET_VAL(header.byte_size >= s_idict_header_size && header.byte_size <= avail, false);
-    FF_CHECK_RET_VAL(header.entry_count <= SIZE_MAX / s_idict_entry_size, false);
     entries_size = (size_t)header.entry_count * s_idict_entry_size;
     FF_CHECK_RET_VAL(entries_size <= (size_t)header.byte_size - s_idict_header_size, false);
 

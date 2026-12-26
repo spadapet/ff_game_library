@@ -44,6 +44,29 @@ namespace ff::test::dx12
             Assert::AreEqual((int)D3D12_COMMAND_LIST_TYPE_COPY, (int)ff_dx12_queue_type(ff_dx12_copy_queue()));
         }
 
+        TEST_METHOD(unicode_queue_names_remain_valid)
+        {
+            Assert::IsTrue(ff_dx12_init(nullptr));
+            std::string long_name;
+            for (size_t i = 0; i < 63; i++)
+            {
+                long_name += "\xE2\x82\xAC";
+            }
+            ff_dx12_queue queue{};
+            Assert::IsTrue(ff_dx12_queue_init(&queue, ff_string_view{ long_name.data(), long_name.size() }, D3D12_COMMAND_LIST_TYPE_DIRECT));
+            ff_dx12_commands commands{};
+            Assert::IsTrue(ff_dx12_queue_new_commands(&queue, &commands));
+            ff_dx12_commands_destroy(&commands);
+            ff_dx12_queue_destroy(&queue);
+
+            const std::string split_pair = std::string(62, 'a') + "\xF0\x9F\x98\x80";
+            Assert::IsTrue(ff_dx12_queue_init(&queue, ff_string_view{ split_pair.data(), split_pair.size() }, D3D12_COMMAND_LIST_TYPE_DIRECT));
+            ff_dx12_queue_destroy(&queue);
+            Assert::IsTrue(ff_dx12_queue_init(&queue, FF_SVL("bad\xFF"), D3D12_COMMAND_LIST_TYPE_DIRECT));
+            Assert::AreEqual((wchar_t)0, queue.name[0]);
+            ff_dx12_queue_destroy(&queue);
+        }
+
         TEST_METHOD(wait_for_idle_completes)
         {
             Assert::IsTrue(ff_dx12_init(nullptr));

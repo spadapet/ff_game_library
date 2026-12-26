@@ -210,8 +210,8 @@ static size_t enum_adapters(IDXGIAdapter3** adapters, size_t max_adapters)
         }
 
         ff_arena_declare_stack(name_arena, 256);
-        ff_log_write(ff_log_type_debug, FF_SVL("[dx12] Adapter[%u] = %.*s"), (unsigned int)count,
-            FF_SV_FORMAT(ff_wide_to_utf8(ff_wz_view(desc.Description), &name_arena, false)));
+        const ff_string_view name = ff_wide_to_utf8(ff_wz_view(desc.Description), &name_arena, false);
+        ff_log_write(ff_log_type_debug, FF_SVL("[dx12] Adapter[%u] = %.*s"), (unsigned int)count, FF_SV_FORMAT(name));
         ff_arena_destroy(&name_arena);
 
         adapters[count++] = adapter;
@@ -398,8 +398,8 @@ static bool init_d3d(bool for_reset)
         FF_ASSERT_HR_RET_VAL(IDXGIFactory6_EnumAdapterByLuid(s_factory, luid, &IID_IDXGIAdapter3, (void**)&s_adapter), false);
 
         ff_arena_declare_stack(name_arena, 256);
-        ff_log_write(ff_log_type_debug, FF_SVL("[dx12] Final adapter: %.*s"),
-            FF_SV_FORMAT(adapter_name(s_adapter, &name_arena)));
+        const ff_string_view name = adapter_name(s_adapter, &name_arena);
+        ff_log_write(ff_log_type_debug, FF_SVL("[dx12] Final adapter: %.*s"), FF_SV_FORMAT(name));
         ff_arena_destroy(&name_arena);
     }
 

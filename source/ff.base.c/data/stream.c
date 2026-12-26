@@ -80,8 +80,6 @@ static bool ensure_write_capacity(ff_stream* stream, size_t needed)
 
     size_t wanted = ff_math_max_size(ff_math_max_size(doubled, needed), s_min_write_capacity);
     size_t new_capacity = ff_math_round_up_pow2(wanted);
-    FF_CHECK_RET_VAL(new_capacity >= wanted, false);
-
     uint8_t* data = (uint8_t*)ff_arena_realloc(stream->arena, stream->data, stream->capacity, new_capacity, 1);
     stream->data = data;
     stream->capacity = new_capacity;

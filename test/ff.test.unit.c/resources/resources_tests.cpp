@@ -589,6 +589,13 @@ namespace ff::test::resources
             assert_text(ff_resource_cache_get(&cache.value, FF_SVL("recovered")), FF_SVL("valid"));
         }
 
+        TEST_METHOD(invalid_unicode_directory_fails_safely)
+        {
+            scoped_cache cache;
+            Assert::IsFalse(ff_resource_cache_init_directory(&cache.value, &cache.storage.value, FF_SVL("bad\xFF")));
+            assert_inert(cache.value);
+        }
+
         TEST_METHOD(directory_reads_lazily_and_caches_successful_results)
         {
             scoped_directory directory;
@@ -705,6 +712,8 @@ namespace ff::test::resources
                 assert_status(ff_resource_status_error,
                     ff_resources_get(&registry.value, ff_string_builder_view(&qualified)));
             }
+
+            assert_status(ff_resource_status_error, ff_resource_cache_get(&folder.value, FF_SVL("bad\xFF")));
 
             ff_string_view null_name{};
             null_name.count = 1;

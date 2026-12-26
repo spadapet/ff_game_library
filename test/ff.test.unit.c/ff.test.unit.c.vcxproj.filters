@@ -36,6 +36,9 @@
     <ClCompile Include="base\math_types_tests.cpp">
       <Filter>base</Filter>
     </ClCompile>
+    <ClCompile Include="base\path_tests.cpp">
+      <Filter>base</Filter>
+    </ClCompile>
     <ClCompile Include="base\png_tests.cpp">
       <Filter>base</Filter>
     </ClCompile>

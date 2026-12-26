@@ -598,7 +598,7 @@ ff::dx12::object_cache& ff::dx12::get_object_cache()
 
 ff::dxgi::draw_device_base& ff::dx12::get_draw_device()
 {
-	return *::draw_device;
+    return *::draw_device;
 }
 
 size_t ff::dx12::frame_count()

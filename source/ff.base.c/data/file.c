@@ -6,6 +6,7 @@
 #include "base/string.h"
 #include "base/string_builder.h"
 #include "data/file.h"
+#include "data/path.h"
 
 static HANDLE open_file_read(ff_string_view path)
 {
@@ -296,9 +297,8 @@ static bool extension_matches(ff_string_view name, ff_string_view extension)
     return true;
 }
 
-// Joins with '/' so that entry names are directly usable as resource names. The Win32 side is
-// happy with either separator, so nothing has to convert back.
-static ff_string_view join_path(ff_string_view dir, ff_string_view name, ff_arena* arena)
+// Resource names use '/' separators and are not filesystem paths.
+static ff_string_view join_resource_name(ff_string_view dir, ff_string_view name, ff_arena* arena)
 {
     ff_string_builder sb;
     ff_string_builder_init_capacity(&sb, arena, dir.count + name.count + 2);
@@ -327,9 +327,9 @@ static void enumerate_dir(enumerate_context* context, ff_string_view relative, f
 {
     const ff_arena_marker directory_marker = ff_arena_mark(scratch);
     const ff_string_view dir = relative.count
-        ? join_path(context->root, relative, scratch)
+        ? ff_path_join(context->root, relative, scratch)
         : context->root;
-    const ff_string_view pattern = join_path(dir, FF_SVL("*"), scratch);
+    const ff_string_view pattern = ff_path_join(dir, FF_SVL("*"), scratch);
     const ff_wstring_view wide_pattern = ff_utf8_to_wide(pattern, scratch, true);
     const ff_arena_marker entry_marker = ff_arena_mark(scratch);
 
@@ -364,7 +364,7 @@ static void enumerate_dir(enumerate_context* context, ff_string_view relative, f
 
         if (is_dir)
         {
-            const ff_string_view child = join_path(relative, name, scratch);
+            const ff_string_view child = join_resource_name(relative, name, scratch);
             enumerate_dir(context, child, scratch);
             continue;
         }
@@ -376,7 +376,7 @@ static void enumerate_dir(enumerate_context* context, ff_string_view relative, f
 
         const ff_file_entry entry =
         {
-            .name = join_path(relative, name, context->arena),
+            .name = join_resource_name(relative, name, context->arena),
             .info =
             {
                 .write_time = file_time_to_uint64(found.ftLastWriteTime),

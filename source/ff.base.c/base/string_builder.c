@@ -205,9 +205,9 @@ ff_string_view ff_string_builder_copy_to(const ff_string_builder* sb, ff_arena* 
 
     dest[sb->count] = '\0';
 
-	return (ff_string_view)
-	{
-		.data = dest,
-		.count = sb->count
-	};
+    return (ff_string_view)
+    {
+        .data = dest,
+        .count = sb->count
+    };
 }

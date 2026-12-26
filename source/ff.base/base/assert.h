@@ -17,16 +17,16 @@ namespace ff::internal
 
 namespace ff::internal
 {
-	bool assert_core(const char* exp, const char* text, const char* file, unsigned int line);
+    bool assert_core(const char* exp, const char* text, const char* file, unsigned int line);
 }
 
 // The one true assert macro (all others call this)
 #define assert_msg(exp, txt) \
 { \
-	if(!(exp) && !ff::internal::assert_core(#exp, txt, __FILE__, __LINE__)) \
-	{ \
-		__debugbreak(); \
-	} \
+    if(!(exp) && !ff::internal::assert_core(#exp, txt, __FILE__, __LINE__)) \
+    { \
+        __debugbreak(); \
+    } \
 }
 
 #else

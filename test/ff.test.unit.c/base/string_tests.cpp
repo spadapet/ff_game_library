@@ -97,6 +97,57 @@ namespace ff::test::base
             ff_arena_destroy(&arena);
         }
 
+        TEST_METHOD(utf8_validation)
+        {
+            Assert::IsTrue(ff_utf8_valid(FF_SVL("")));
+            Assert::IsTrue(ff_utf8_valid(ff_string_view{ nullptr, 0 }));
+            Assert::IsTrue(ff_utf8_valid(FF_SVL("ASCII \xE2\x82\xAC \xF0\x9F\x98\x80")));
+            Assert::IsTrue(ff_utf8_valid(FF_SVL("a\0b")));
+            Assert::IsFalse(ff_utf8_valid(FF_SVL("\xFF")));
+            Assert::IsFalse(ff_utf8_valid(FF_SVL("\xC0\x80")));
+            Assert::IsFalse(ff_utf8_valid(ff_string_view{ nullptr, 1 }));
+            Assert::IsFalse(ff_utf8_valid(ff_string_view{ "a", (size_t)INT_MAX + 1 }));
+        }
+
+        TEST_METHOD(invalid_unicode_conversions_fail)
+        {
+            ff_arena arena{};
+            ff_arena_init_heap_global(&arena, 256);
+            const ff_string_view invalid_utf8[] = { FF_SVL("\xFF"), FF_SVL("\xC0\x80"), FF_SVL("\xE2\x82"), { nullptr, 1 } };
+            for (const ff_string_view input : invalid_utf8)
+            {
+                for (const bool null_terminating : { false, true })
+                {
+                    const ff_wstring_view result = ff_utf8_to_wide(input, &arena, null_terminating);
+                    Assert::IsNotNull(result.data);
+                    Assert::AreEqual((size_t)0, result.count);
+                    Assert::AreEqual((wchar_t)0, result.data[0]);
+                }
+            }
+            const wchar_t high[] = { 0xD800 };
+            const wchar_t low[] = { 0xDC00 };
+            const ff_wstring_view invalid_wide[] = { { high, 1 }, { low, 1 }, { nullptr, 1 } };
+            for (const ff_wstring_view input : invalid_wide)
+            {
+                for (const bool null_terminating : { false, true })
+                {
+                    const ff_string_view result = ff_wide_to_utf8(input, &arena, null_terminating);
+                    Assert::IsNotNull(result.data);
+                    Assert::AreEqual((size_t)0, result.count);
+                    Assert::AreEqual('\0', result.data[0]);
+                }
+            }
+            const ff_wstring_view wide = ff_utf8_to_wide(FF_SVL("\xF0\x9F\x98\x80"), &arena, true);
+            Assert::IsNotNull(wide.data);
+            Assert::AreEqual((size_t)2, wide.count);
+            Assert::AreEqual((wchar_t)0, wide.data[wide.count]);
+            const ff_string_view utf8 = ff_wide_to_utf8(wide, &arena, true);
+            Assert::IsNotNull(utf8.data);
+            Assert::IsTrue(utf8_equals(utf8, "\xF0\x9F\x98\x80", 4));
+            Assert::AreEqual('\0', utf8.data[utf8.count]);
+            ff_arena_destroy(&arena);
+        }
+
         TEST_METHOD(utf8_to_wide_from_sz_view)
         {
             ff_arena arena{};

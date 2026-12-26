@@ -26,6 +26,7 @@
 #include "../source/ff.base.c/data/idict.h"
 #include "../source/ff.base.c/data/json.h"
 #include "../source/ff.base.c/data/json_tokenizer.h"
+#include "../source/ff.base.c/data/path.h"
 #include "../source/ff.base.c/data/png.h"
 #include "../source/ff.base.c/data/settings.h"
 #include "../source/ff.base.c/data/stream.h"

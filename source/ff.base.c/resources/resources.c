@@ -4,7 +4,7 @@
 #include "base/assert_check.h"
 #include "base/log.h"
 #include "base/string.h"
-#include "base/string_builder.h"
+#include "data/path.h"
 #include "data/value.h"
 #include "resources/resource_module.h"
 #include "resources/resources.h"
@@ -146,13 +146,10 @@ bool ff_resources_global_init(void)
         return false;
     }
 
-    ff_string_builder pack_path;
-    ff_string_builder_init_string(&pack_path, &scratch, module_dir);
-    ff_string_builder_append(&pack_path, FF_SVL("ff.base.pack"));
-    const ff_string_view path = ff_string_builder_view(&pack_path);
+    const ff_string_view path = ff_path_join(module_dir, FF_SVL("ff.base.pack"), &scratch);
     const ff_wstring_view wide_path = ff_utf8_to_wide(path, &scratch, true);
-    const DWORD attributes = GetFileAttributesW(wide_path.data);
-    const DWORD error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
+    const DWORD attributes = wide_path.count ? GetFileAttributesW(wide_path.data) : INVALID_FILE_ATTRIBUTES;
+    const DWORD error = wide_path.count && attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
     const bool missing = error == ERROR_FILE_NOT_FOUND || error == ERROR_PATH_NOT_FOUND;
     const bool pack_ok = missing || (attributes != INVALID_FILE_ATTRIBUTES && ff_resource_module_add_pack_file(&s_base_resources, path));
 

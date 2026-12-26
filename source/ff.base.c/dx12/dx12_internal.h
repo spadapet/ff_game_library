@@ -39,6 +39,16 @@ typedef struct ff_dx12_target_window ff_dx12_target_window;
 typedef struct ff_dx12_texture ff_dx12_texture;
 typedef struct ff_dx12_texture_view ff_dx12_texture_view;
 
+static inline void internal_ff_dx12_copy_name(wchar_t* destination, size_t capacity, const wchar_t* name)
+{
+    wcsncpy_s(destination, capacity, name, _TRUNCATE);
+    const size_t count = wcslen(destination);
+    if (count && destination[count - 1] >= 0xD800 && destination[count - 1] <= 0xDBFF)
+    {
+        destination[count - 1] = 0;
+    }
+}
+
 bool internal_ff_dx12_fence_values_copy(ff_dx12_fence_values* destination, const ff_dx12_fence_values* source, ff_arena* arena);
 void internal_ff_dx12_fence_values_remove(ff_dx12_fence_values* values, ff_dx12_fence* fence);
 ff_dx12_fence* internal_ff_dx12_command_fence_alloc(void);

@@ -22,6 +22,7 @@
     <ClCompile Include="base\math.c" />
     <ClCompile Include="base\timer.c" />
     <ClCompile Include="data\json_tokenizer.c" />
+    <ClCompile Include="data\path.c" />
     <ClCompile Include="dx12\dx12_color.c" />
     <ClCompile Include="dx12\dx12_format.c" />
     <ClCompile Include="dx12\dx12_gpu_event.c" />
@@ -93,6 +94,7 @@
     <ClInclude Include="base\rect.h" />
     <ClInclude Include="base\timer.h" />
     <ClInclude Include="data\json_tokenizer.h" />
+    <ClInclude Include="data\path.h" />
     <ClInclude Include="dx12\dx12_color.h" />
     <ClInclude Include="dx12\dx12_format.h" />
     <ClInclude Include="dx12\dx12_gpu_event.h" />

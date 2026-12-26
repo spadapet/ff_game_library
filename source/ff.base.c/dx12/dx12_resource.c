@@ -90,7 +90,7 @@ static bool resource_init_common(ff_dx12_resource* resource, ff_string_view name
 
     ff_arena_declare_stack(name_arena, 256);
     ff_wstring_view wide_name = ff_utf8_to_wide(name, &name_arena, true);
-    wcsncpy_s(resource->name, _countof(resource->name), wide_name.data, _TRUNCATE);
+    internal_ff_dx12_copy_name(resource->name, _countof(resource->name), wide_name.data);
     ff_arena_destroy(&name_arena);
 
     ff_arena_init_heap_global(&resource->arena, 0);
@@ -465,7 +465,7 @@ bool internal_ff_dx12_resource_reset(ff_dx12_resource* resource)
             ID3D12Device6_GetResourceAllocationInfo(ff_dx12_device(), &alloc_info, 0, 1, &resource->desc);
             ff_dx12_residency_data_init(&resource->residency_data, &resource->arena,
                 ff_string_view_empty(), (ID3D12Pageable*)resource->resource, alloc_info.SizeInBytes, starts_resident);
-            wcsncpy_s(resource->residency_data.name, _countof(resource->residency_data.name), resource->name, _TRUNCATE);
+            internal_ff_dx12_copy_name(resource->residency_data.name, _countof(resource->residency_data.name), resource->name);
             resource->has_residency_data = true;
         } break;
 

@@ -5,8 +5,8 @@
 #include "base/assert_check.h"
 #include "base/log.h"
 #include "base/string.h"
-#include "base/string_builder.h"
 #include "data/file.h"
+#include "data/path.h"
 #include "data/settings.h"
 #include "data/stream.h"
 #include "windows/dispatch.h"
@@ -31,14 +31,9 @@ static ff_string_view user_file_path(ff_string_view app_name, ff_string_view fil
     const ff_string_view user_path = ff_file_user_local_path(&s_arena);
     FF_CHECK_RET_VAL(user_path.count, ff_string_view_empty());
 
-    ff_string_builder sb;
-    ff_string_builder_init(&sb, &s_arena);
-    ff_string_builder_append_format(&sb, FF_SVL("%.*s\\%.*s\\%.*s"),
-        FF_SV_FORMAT(user_path),
-        FF_SV_FORMAT(app_name),
-        FF_SV_FORMAT(file_name));
-
-    return ff_string_builder_copy_to(&sb, &s_arena);
+    const ff_string_view app_path = ff_path_join(user_path, app_name, &s_arena);
+    FF_CHECK_RET_VAL(app_path.data, ff_string_view_empty());
+    return ff_path_join(app_path, file_name, &s_arena);
 }
 
 void ff_app_init(ff_string_view name, ff_string_view window_title)

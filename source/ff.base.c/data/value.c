@@ -162,8 +162,6 @@ ff_value ff_value_new_idict(ff_idict value)
 
 ff_value ff_value_new_data(struct ff_span value)
 {
-    FF_ASSERT(value.size <= UINT32_MAX);
-
     const ff_array_span span =
     {
         .data = value.data,
@@ -199,8 +197,6 @@ ff_value ff_value_new_string(ff_string_view value)
 
 ff_value ff_value_new_array(ff_value_span value)
 {
-    FF_ASSERT(value.count <= UINT32_MAX);
-
     const ff_array_span span =
     {
         .data = value.data,

@@ -56,7 +56,7 @@ size_t ff_array_capacity(const void* data)
 
 void* internal_ff_array_alloc(ff_arena* arena, size_t item_size, size_t item_align, size_t capacity)
 {
-    FF_ASSERT_RET_VAL(arena && capacity <= UINT32_MAX && item_size <= UINT32_MAX && item_align <= UINT32_MAX, NULL);
+    FF_ASSERT_RET_VAL(arena, NULL);
     FF_ASSERT_RET_VAL(ff_math_is_pow2(item_align), NULL);
 
     size_t align = ff_math_max_size(item_align, s_array_min_align);
@@ -88,10 +88,7 @@ bool internal_ff_array_realloc(void** array_ptr, size_t min_capacity)
 
     size_t doubled = header->capacity * 2;
     size_t wanted = ff_math_max_size(ff_math_max_size(doubled, min_capacity), s_array_min_capacity);
-    FF_ASSERT_RET_VAL(wanted <= UINT32_MAX, false);
-
     size_t new_capacity = ff_math_round_up_pow2(wanted);
-    FF_ASSERT_RET_VAL(new_capacity <= UINT32_MAX, false);
 
     size_t align = internal_ff_array_block_align(header);
     size_t offset = internal_ff_array_data_offset(align);
@@ -123,7 +120,6 @@ size_t internal_ff_array_push_reserve(void** array_ptr)
 {
     internal_ff_array_header* header = internal_ff_array_get_header(*array_ptr);
     size_t index = header->count;
-    FF_ASSERT_RET_VAL(index < UINT32_MAX, SIZE_MAX);
 
     if (index + 1 > header->capacity)
     {

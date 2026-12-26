@@ -7,6 +7,7 @@
 #include "base/string.h"
 #include "base/string_builder.h"
 #include "data/file.h"
+#include "data/path.h"
 #include "dx12/dx12_device_child.h"
 #include "dx12/dx12_globals.h"
 #include "dx12/dx12_internal.h"
@@ -313,14 +314,12 @@ D3D12_SHADER_BYTECODE ff_dx12_object_cache_shader(ff_dx12_object_cache* cache, f
         const ff_string_view dir = ff_file_module_dir(ff_module_instance(), &temp_arena);
         const ff_string_view name = ff_dx12_shader_name(shader);
 
-        ff_string_builder sb;
-        ff_string_builder_init(&sb, &temp_arena);
-        ff_string_builder_append(&sb, dir);
-        ff_string_builder_append(&sb, FF_SVL("shaders\\"));
-        ff_string_builder_append(&sb, name);
-        ff_string_builder_append(&sb, FF_SVL(".cso"));
-
-        const ff_string_view path = ff_string_builder_copy_to(&sb, &temp_arena);
+        const ff_string_view shader_dir = ff_path_join(dir, FF_SVL("shaders"), &temp_arena);
+        ff_string_builder file_name;
+        ff_string_builder_init(&file_name, &temp_arena);
+        ff_string_builder_append(&file_name, name);
+        ff_string_builder_append(&file_name, FF_SVL(".cso"));
+        const ff_string_view path = ff_path_join(shader_dir, ff_string_builder_view(&file_name), &temp_arena);
 
         if (!ff_file_map_init(&cache->shaders[shader], path))
         {

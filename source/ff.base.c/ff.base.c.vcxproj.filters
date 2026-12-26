@@ -185,6 +185,9 @@
     <ClCompile Include="data\json_tokenizer.c">
       <Filter>data</Filter>
     </ClCompile>
+    <ClCompile Include="data\path.c">
+      <Filter>data</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="pch.h" />
@@ -384,6 +387,9 @@
       <Filter>base</Filter>
     </ClInclude>
     <ClInclude Include="data\json_tokenizer.h">
+      <Filter>data</Filter>
+    </ClInclude>
+    <ClInclude Include="data\path.h">
       <Filter>data</Filter>
     </ClInclude>
   </ItemGroup>

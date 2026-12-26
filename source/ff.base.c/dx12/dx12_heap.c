@@ -169,7 +169,7 @@ bool ff_dx12_heap_init(ff_dx12_heap* heap, ff_arena* storage_arena, ff_string_vi
 
     ff_arena_declare_stack(name_arena, 256);
     ff_wstring_view wide_name = ff_utf8_to_wide(name, &name_arena, true);
-    wcsncpy_s(heap->name, _countof(heap->name), wide_name.data, _TRUNCATE);
+    internal_ff_dx12_copy_name(heap->name, _countof(heap->name), wide_name.data);
     ff_arena_destroy(&name_arena);
 
     if (!heap_create_gpu_objects(heap, name))

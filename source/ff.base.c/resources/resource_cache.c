@@ -5,7 +5,7 @@
 #include "base/assert_check.h"
 #include "base/log.h"
 #include "base/string.h"
-#include "base/string_builder.h"
+#include "data/path.h"
 #include "data/stream.h"
 #include "data/value.h"
 #include "resources/resource_cache.h"
@@ -92,8 +92,7 @@ static bool cache_init(ff_resource_cache* cache, ff_arena* storage_arena, ff_str
 
 static bool pack_size_valid(size_t size)
 {
-    return size >= FF_IDICT_MAX_ALIGN && (uint64_t)size - FF_IDICT_MAX_ALIGN <= UINT32_MAX &&
-        size <= SIZE_MAX - FF_IDICT_MAX_ALIGN - sizeof(internal_ff_arena_buffer);
+    return size >= FF_IDICT_MAX_ALIGN && (uint64_t)size - FF_IDICT_MAX_ALIGN <= UINT32_MAX;
 }
 
 bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storage_arena, ff_string_view path)
@@ -106,7 +105,7 @@ bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storag
 
     ff_arena_declare_stack(scratch, 1024);
     const ff_wstring_view wide_path = ff_utf8_to_wide(path, &scratch, true);
-    const DWORD capacity = GetFullPathNameW(wide_path.data, 0, NULL, NULL);
+    const DWORD capacity = wide_path.count ? GetFullPathNameW(wide_path.data, 0, NULL, NULL) : 0;
     if (!capacity)
     {
         ff_arena_destroy(&scratch);
@@ -121,8 +120,13 @@ bool ff_resource_cache_init_directory(ff_resource_cache* cache, ff_arena* storag
         return cache_fail(cache, marker, FF_SVL("cannot resolve resource directory"));
     }
 
-    cache->path = ff_wide_to_utf8((ff_wstring_view){ .data = full_path, .count = count }, cache->storage_arena, false);
+    const ff_string_view resolved_path = ff_wide_to_utf8((ff_wstring_view){ .data = full_path, .count = count }, cache->storage_arena, false);
     ff_arena_destroy(&scratch);
+    if (!resolved_path.count)
+    {
+        return cache_fail(cache, marker, FF_SVL("cannot convert resource directory"));
+    }
+    cache->path = resolved_path;
 
     ff_file_info info;
     if (!ff_file_stat(cache->path, &info) || !info.directory)
@@ -231,12 +235,12 @@ static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view n
         };
     }
 
-    ff_string_builder path;
-    ff_string_builder_init_string(&path, scratch, cache->path);
-    ff_string_builder_append_char(&path, '\\');
-    ff_string_builder_append(&path, name);
-    const ff_string_view file_path = ff_string_builder_view(&path);
+    const ff_string_view file_path = ff_path_join(cache->path, name, scratch);
     const ff_wstring_view wide_path = ff_utf8_to_wide(file_path, scratch, true);
+    if (!wide_path.count)
+    {
+        return (ff_resource_data){ .status = ff_resource_status_error };
+    }
     const DWORD attributes = GetFileAttributesW(wide_path.data);
     const DWORD error = attributes == INVALID_FILE_ATTRIBUTES ? GetLastError() : ERROR_SUCCESS;
     ff_resource_data result = { .status = ff_resource_status_not_found };
@@ -263,13 +267,6 @@ static ff_resource_data directory_get(ff_resource_cache* cache, ff_string_view n
         {
             const ff_arena_marker marker = ff_arena_mark(cache->storage_arena);
             const size_t size = ff_stream_size(&stream);
-            if (size > SIZE_MAX - 1 - sizeof(internal_ff_arena_buffer))
-            {
-                ff_stream_destroy(&stream);
-                ff_log_write(ff_log_type_normal, FF_SVL("Resources: file size exceeds arena limits: %.*s"), FF_SV_FORMAT(file_path));
-                return (ff_resource_data){ .status = ff_resource_status_error };
-            }
-
             const ff_span bytes = ff_stream_read(&stream, cache->storage_arena, size, 1);
             ff_stream_destroy(&stream);
 
